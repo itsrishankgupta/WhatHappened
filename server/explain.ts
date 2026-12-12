@@ -1,0 +1,177 @@
+import { extractFacts, type Facts, type RawTx } from './facts.ts'
+import { describe, fmtInr, short, type Lookup, type Story } from './describe.ts'
+import { coinInrAt, inrNow, poolUsdAt, tokenInfo, type Price, type TokenInfo } from './coingecko.ts'
+import { getSignatures, getTx, mapLimit, rpc, type Env } from './rpc.ts'
+import { reclaimableNow, scanRent } from './rent.ts'
+import { WSOL } from './programs.ts'
+
+const LAMPORTS = 1e9
+
+type Meta = { name?: string; symbol?: string }
+
+// names for tokens coingecko doesn't know (mostly spam). helius only
+async function assetNames(env: Env, mints: string[]): Promise<Map<string, Meta>> {
+  const out = new Map<string, Meta>()
+  if (!env.HELIUS_RPC_URL || !mints.length) return out
+  for (let i = 0; i < mints.length; i += 100) {
+    type A = { id: string; content?: { metadata?: { name?: string; symbol?: string } } } | null
+    const r = await rpc<A[]>(env, 'getAssetBatch', [{ ids: mints.slice(i, i + 100) }] as any).catch(() => [] as A[])
+    for (const a of r ?? []) if (a?.content?.metadata) out.set(a.id, { name: a.content.metadata.name, symbol: a.content.metadata.symbol })
+  }
+  return out
+}
+
+export type Sources = { coin: Set<string>; pool: Set<string> }
+
+export async function buildLookup(env: Env, facts: Facts[], reclaim = new Map<string, number>()) {
+  const mints = new Set<string>([WSOL])
+  for (const f of facts) {
+    for (const c of f.tokens) mints.add(c.mint)
+    for (const o of f.opened) mints.add(o.mint)
+    for (const c of f.closed) mints.add(c.mint)
+  }
+  const infos = await tokenInfo(env, [...mints])
+  const unknown = [...mints].filter((m) => !infos.get(m)?.symbol)
+  const metas = await assetNames(env, unknown)
+
+  const coinOf = (mint: string) => (mint === WSOL ? 'solana' : infos.get(mint)?.coinId ?? null)
+  const priced = (mint: string) => mint === WSOL || coinOf(mint) != null || (infos.get(mint)?.reserveUsd ?? 0) >= 1000
+
+  // which prices do we need, at which times
+  const coinTimes = new Map<string, number[]>()
+  const poolAsks: { mint: string; t: number }[] = []
+  for (const f of facts) {
+    if (f.time == null) continue
+    const need = new Set([WSOL, ...f.tokens.map((c) => c.mint)])
+    for (const mint of need) {
+      if (!priced(mint)) continue
+      const id = coinOf(mint)
+      if (id) coinTimes.set(id, [...(coinTimes.get(id) ?? []), f.time])
+      else poolAsks.push({ mint, t: f.time })
+    }
+  }
+  if (poolAsks.length) coinTimes.set('usd-coin', [...(coinTimes.get('usd-coin') ?? []), ...poolAsks.map((a) => a.t)])
+
+  const thenMap = new Map<string, Price>()
+  const coinSeries = new Map<string, Map<number, Price>>()
+  await mapLimit([...coinTimes], 4, async ([id, times]) => coinSeries.set(id, await coinInrAt(env, id, times)))
+  for (const f of facts) {
+    if (f.time == null) continue
+    for (const mint of [WSOL, ...f.tokens.map((c) => c.mint)]) {
+      const id = coinOf(mint)
+      const p = id ? coinSeries.get(id)?.get(f.time) : undefined
+      if (p) thenMap.set(`${mint}|${f.time}`, p)
+    }
+  }
+  await mapLimit(poolAsks, 6, async ({ mint, t }) => {
+    const usd = await poolUsdAt(env, mint, t)
+    const fx = coinSeries.get('usd-coin')?.get(t)
+    if (usd && fx) thenMap.set(`${mint}|${t}`, { inr: usd.usd * fx.inr, how: 'minute', at: usd.at })
+  })
+
+  const ids = [...mints].map(coinOf).filter((x): x is string => !!x)
+  const nowCoin = await inrNow(env, ids)
+  const usdInr = nowCoin.get('usd-coin')
+  const nowMap = new Map<string, number>()
+  for (const mint of mints) {
+    const id = coinOf(mint)
+    if (id && nowCoin.has(id)) nowMap.set(mint, nowCoin.get(id)!)
+    else if (priced(mint) && infos.get(mint)?.priceUsd != null && usdInr) nowMap.set(mint, infos.get(mint)!.priceUsd! * usdInr)
+  }
+
+  const lookup: Lookup = {
+    info: (m) => infos.get(m),
+    meta: (m) => metas.get(m),
+    then: (m, t) => thenMap.get(`${m}|${t}`),
+    now: (m) => nowMap.get(m),
+    reclaimable: (a) => reclaim.get(a),
+  }
+  const sources = {
+    coin: new Set([...coinTimes.keys(), ...ids]),
+    pool: new Set(poolAsks.map((a) => a.mint)),
+  }
+  return { lookup, infos, sources }
+}
+
+// the person behind a transaction: the fee payer, unless an app paid the fee for them (gasless)
+export function whoseTx(tx: RawTx): string {
+  const keys = tx.transaction.message.accountKeys
+  const payer = keys[0].pubkey
+  const signers = keys.filter((k) => k.signer).map((k) => k.pubkey)
+  if (signers.length === 1) return payer
+  const owners = new Set([...(tx.meta?.preTokenBalances ?? []), ...(tx.meta?.postTokenBalances ?? [])].map((b) => b.owner))
+  return signers.find((s) => s !== payer && owners.has(s)) ?? payer
+}
+
+export class NotFound extends Error {}
+
+export async function explainTx(env: Env, sig: string, as?: string) {
+  const tx = await getTx(env, sig)
+  if (!tx || !tx.meta) throw new NotFound('Transaction not found on Solana mainnet. Check the signature, or wait a few seconds if it is brand new.')
+  const wallet = as ?? whoseTx(tx)
+  const facts = extractFacts(tx, wallet)
+  const reclaim = await reclaimableNow(env, wallet, facts.opened.map((o) => o.account))
+  const { lookup, sources } = await buildLookup(env, [facts], reclaim)
+  const story = describe(facts, lookup)
+  return {
+    wallet,
+    signers: tx.transaction.message.accountKeys.filter((k) => k.signer).map((k) => k.pubkey),
+    story,
+    solNow: lookup.now(WSOL) ?? null,
+    sources: { coin: [...sources.coin], pool: [...sources.pool] },
+  }
+}
+
+export async function explainWallet(env: Env, address: string, limit = 25, before?: string) {
+  const sigs = await getSignatures(env, address, limit, before)
+  const txs = await mapLimit(sigs, 4, (s) => getTx(env, s.signature).catch(() => null))
+  const facts: Facts[] = []
+  for (const tx of txs) {
+    if (!tx?.meta) continue
+    try {
+      facts.push(extractFacts(tx, address))
+    } catch {
+      // skip the odd one we can't read, the list still makes sense without it
+    }
+  }
+  const rent = await scanRent(env, address)
+  const reclaim = new Map(rent.accounts.map((a) => [a.account, a.back]))
+  const { lookup, sources } = await buildLookup(env, facts, reclaim)
+  const stories = facts.map((f) => describe(f, lookup))
+  markLookalikes(stories)
+
+  const solNow = lookup.now(WSOL) ?? null
+  const fees = stories.reduce((s, x) => s + (x.fee?.inr ?? 0), 0)
+  const backInr = solNow != null ? (rent.back / LAMPORTS) * solNow : null
+  const careful = stories.filter((s) => s.tag === 'careful').length
+  const oldest = stories.length ? stories[stories.length - 1].time : null
+  return {
+    address,
+    count: stories.length,
+    oldest,
+    more: sigs.length === limit ? sigs[sigs.length - 1].signature : null,
+    summary: { feesInr: fees, backLamports: rent.back, backInr, backAccounts: rent.accounts.length, careful },
+    stories,
+    solNow,
+    sources: { coin: [...sources.coin], pool: [...sources.pool] },
+  }
+}
+
+// a tiny transfer from an address that starts and ends like one you really dealt with
+export function markLookalikes(stories: Story[]) {
+  const real = new Set<string>()
+  for (const s of stories) {
+    if (s.kind === 'receive' && s.from) real.add(s.from)
+    if (s.kind === 'send' && s.to) real.add(s.to)
+  }
+  for (const s of stories) {
+    if (s.kind !== 'dust' || !s.from) continue
+    const twin = [...real].find((r) => r !== s.from && r.slice(0, 4) === s.from!.slice(0, 4) && r.slice(-4) === s.from!.slice(-4))
+    if (twin) {
+      s.flags.push('lookalike:' + twin)
+      s.extra.push(`Its address starts and ends like ${short(twin)}, an address you really dealt with. Only the middle is different.`)
+    }
+  }
+}
+
+export { fmtInr }
