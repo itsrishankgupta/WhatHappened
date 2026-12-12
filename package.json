@@ -11,5 +11,12 @@
     "dev": "node --env-file-if-exists=.env server/dev.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3"
   }
 }
