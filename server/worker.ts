@@ -1,5 +1,6 @@
 // http layer. same code runs on a worker or behind server/dev.ts
 import { explainTx, explainWallet, NotFound } from './explain.ts'
+import { fmtInr, short } from './describe.ts'
 import { buildRentBack } from './rent.ts'
 import { CgError } from './coingecko.ts'
 import { RpcError, type Env } from './rpc.ts'
@@ -18,13 +19,69 @@ const json = (body: unknown, status = 200, maxAge = 0) =>
     },
   })
 
+// the same transaction is often asked twice in a row (link preview, then the page)
+const recent = new Map<string, { until: number; value: Promise<Awaited<ReturnType<typeof explainTx>>> }>()
+function explainCached(env: Env, sig: string, as?: string) {
+  const key = `${sig}|${as ?? ''}`
+  const hit = recent.get(key)
+  if (hit && hit.until > Date.now()) return hit.value
+  const value = explainTx(env, sig, as)
+  recent.set(key, { until: Date.now() + 120_000, value })
+  value.catch(() => recent.delete(key))
+  if (recent.size > 500) recent.delete(recent.keys().next().value!)
+  return value
+}
+
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+const withTimeout = <T,>(p: Promise<T>, ms: number) =>
+  Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('slow')), ms))])
+
+// fills the page title and link preview with the real sentence, for whatsapp, x and telegram
+async function page(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
+  const base = await env.ASSETS!.fetch(new Request(new URL('/', url), req))
+  let html = await base.text()
+  let title: string | null = null
+  let desc: string | null = null
+  let image = '/img/og.png'
+  const tx = url.pathname.match(/^\/tx\/([1-9A-HJ-NP-Za-km-z]{64,90})\/?$/)
+  const wallet = url.pathname.match(/^\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)
+  if (tx) {
+    const as = url.searchParams.get('as') ?? undefined
+    const r = await withTimeout(explainCached(env, tx[1], as && ADDR.test(as) ? as : undefined), 6000).catch(() => null)
+    if (r) {
+      const s = r.story
+      const m = s.money
+      title = s.sentence
+      desc = [m ? `${m.label}: ${fmtInr(m.then)} then, ${fmtInr(m.now)} now.` : '', s.tagText].filter(Boolean).join(' ')
+      image = `/img/og-${s.tag}.png`
+    }
+  } else if (wallet) {
+    title = `What happened in wallet ${short(wallet[1])}`
+    desc = 'Every transaction in plain words, what it was worth in rupees then and now, and rent you can get back.'
+  }
+  if (title) {
+    html = html
+      .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)} | WhatHappened</title>`)
+      .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(title)}`)
+  }
+  if (desc) {
+    html = html
+      .replace(/(<meta property="og:description" content=")[^"]*/, `$1${attr(desc)}`)
+      .replace(/(<meta name="description" content=")[^"]*/, `$1${attr(desc)}`)
+  }
+  html = html
+    .replace(/(<meta property="og:image" content=")[^"]*/, `$1${url.origin}${image}`)
+    .replace('</head>', `<meta property="og:url" content="${attr(url.href)}">\n</head>`)
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } })
+}
+
 async function api(url: URL, env: Env): Promise<Response> {
   const [, , kind, id, extra] = url.pathname.split('/')
   try {
     if (kind === 'tx' && id && SIG.test(id)) {
       const as = url.searchParams.get('as') ?? undefined
       if (as && !ADDR.test(as)) return json({ error: 'That wallet address looks wrong.' }, 400)
-      return json(await explainTx(env, id, as), 200, 120)
+      return json(await explainCached(env, id, as), 200, 120)
     }
     if (kind === 'wallet' && id && ADDR.test(id)) {
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 25) || 25, 5), 50)
@@ -54,8 +111,8 @@ export default {
       return api(url, env)
     }
     if (env.ASSETS) {
-      // the page handles /tx/... and /wallet/... itself
-      if (/^\/(tx|wallet)\//.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL('/', url), req))
+      // the page itself handles /tx/... and /wallet/..., the server only fills in the preview
+      if (url.pathname === '/' || url.pathname === '/index.html' || /^\/(tx|wallet)\//.test(url.pathname)) return page(req, url, env)
       return env.ASSETS.fetch(req)
     }
     return new Response('not found', { status: 404 })
