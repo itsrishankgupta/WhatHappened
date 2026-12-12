@@ -60,6 +60,7 @@ export type Facts = {
   closed: { account: string; mint: string; rent: number; to: string | null }[]
   appDeposits: number // lamports the wallet put into accounts an app opened (mostly refundable)
   excessBack: number // lamports back from WithdrawExcessLamports
+  feeInTokens: Change[] // gasless: what the app that paid the sol fee took in tokens instead
   sentTo: string[]
   receivedFrom: string[]
   apps: string[] // names, or 'program:<id>' when we don't know it
@@ -195,6 +196,7 @@ export function extractFacts(tx: RawTx, wallet: string): Facts {
   }
 
   let tips = 0
+  const feeInTokens: Change[] = []
   const sentTo = new Set<string>()
   const receivedFrom = new Set<string>()
   for (const ix of all) {
@@ -211,8 +213,28 @@ export function extractFacts(tx: RawTx, wallet: string): Facts {
       const dst = p.info.destination as string
       const srcOwner = ownerOf.get(src) ?? p.info.authority ?? p.info.multisigAuthority
       const dstOwner = ownerOf.get(dst) ?? dst
-      if (srcOwner === wallet && dstOwner !== wallet) sentTo.add(dstOwner)
+      if (srcOwner === wallet && dstOwner === feePayer && feePayer !== wallet) {
+        const bal = [...preTb, ...postTb].find((b) => keys[b.accountIndex] === src)
+        const mint = p.info.mint ?? bal?.mint
+        const decimals = p.info.tokenAmount?.decimals ?? bal?.uiTokenAmount.decimals
+        const raw = BigInt(p.info.tokenAmount?.amount ?? p.info.amount ?? 0)
+        if (mint && decimals != null) {
+          const c = feeInTokens.find((x) => x.mint === mint)
+          if (c) c.raw += raw
+          else feeInTokens.push({ mint, raw, decimals })
+        }
+      } else if (srcOwner === wallet && dstOwner !== wallet) sentTo.add(dstOwner)
       else if (dstOwner === wallet && srcOwner && srcOwner !== wallet) receivedFrom.add(srcOwner)
+    }
+  }
+
+  // only a small slice counts as the fee. a market maker that pays the fee and takes the whole
+  // amount is the other side of a swap, not a fee
+  for (const fee of [...feeInTokens]) {
+    const out = -(net.get(fee.mint)?.raw ?? 0n)
+    if (out <= 0n || fee.raw * 20n > out) {
+      feeInTokens.splice(feeInTokens.indexOf(fee), 1)
+      sentTo.add(feePayer)
     }
   }
 
@@ -250,6 +272,7 @@ export function extractFacts(tx: RawTx, wallet: string): Facts {
     closed,
     appDeposits,
     excessBack,
+    feeInTokens,
     sentTo: [...sentTo],
     receivedFrom: [...receivedFrom],
     apps,

@@ -101,7 +101,11 @@ export function describe(f: Facts, look: Lookup): Story {
 
   const assets: Change[] = []
   if (f.sol >= 1000n || f.sol <= -1000n) assets.push({ mint: WSOL, raw: f.sol, decimals: 9 })
-  assets.push(...f.tokens)
+  for (const c of f.tokens) {
+    const fee = f.feeInTokens.find((x) => x.mint === c.mint)
+    const raw = fee && c.raw < 0n ? c.raw + fee.raw : c.raw
+    if (raw !== 0n) assets.push({ ...c, raw })
+  }
   const ins = assets.filter((c) => c.raw > 0n)
   const outs = assets.filter((c) => c.raw < 0n)
 
@@ -212,6 +216,10 @@ export function describe(f: Facts, look: Lookup): Story {
     story.sentence = named
       ? `${named} did something that touched your wallet, but nothing moved in or out.`
       : 'An app touched your wallet, but nothing moved in or out.'
+  }
+
+  if (f.feeInTokens.length && f.ok) {
+    story.extra.push(`The app that paid the network fee for you took ${join(f.feeInTokens.map((c) => amount({ ...c, raw: -c.raw })))} for it.`)
   }
 
   // accounts opened along the way hold rent, and sometimes it can come back now
