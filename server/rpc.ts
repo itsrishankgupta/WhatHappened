@@ -56,7 +56,7 @@ export async function rpc<T>(env: Env, method: string, params: unknown[]): Promi
 export function getTx(env: Env, sig: string) {
   return rpc<RawTx | null>(env, 'getTransaction', [
     sig,
-    { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0, commitment: 'confirmed' },
+    { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1, commitment: 'confirmed' },
   ])
 }
 

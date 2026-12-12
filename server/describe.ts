@@ -43,8 +43,8 @@ export function fmtNum(n: number): string {
   if (a === 0) return '0'
   if (a >= 1000) return Math.round(a).toLocaleString('en-IN')
   if (a >= 1) return Number(a.toFixed(a >= 100 ? 1 : 2)).toLocaleString('en-IN', { maximumFractionDigits: 2 })
-  // small numbers: 3 significant digits
-  return String(Number(a.toPrecision(3)))
+  // small numbers: 3 significant digits, never 1e-9 style
+  return new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 3 }).format(a)
 }
 
 export function fmtInr(n: number | null): string {

@@ -3,7 +3,7 @@ import { describe, fmtInr, short, type Lookup, type Story } from './describe.ts'
 import { coinInrAt, inrNow, poolUsdAt, tokenInfo, type Price, type TokenInfo } from './coingecko.ts'
 import { getSignatures, getTx, mapLimit, rpc, type Env } from './rpc.ts'
 import { reclaimableNow, scanRent } from './rent.ts'
-import { WSOL } from './programs.ts'
+import { USDC, USDT, WSOL } from './programs.ts'
 
 const LAMPORTS = 1e9
 
@@ -105,17 +105,41 @@ export function whoseTx(tx: RawTx): string {
 
 export class NotFound extends Error {}
 
+function tinySend(f: Facts) {
+  if (!f.ok || !f.sentTo.length || f.sol > 0n || f.sol <= -10_000n) return false
+  // crumbs of sol, or under one cent of a dollar coin
+  return f.tokens.every((c) => (c.mint === USDC || c.mint === USDT) && c.raw < 0n && -c.raw < 10_000n)
+}
+
+// wallets that took part, so the page can ask "which one is you?"
+function parties(tx: RawTx): string[] {
+  const keys = tx.transaction.message.accountKeys
+  const out = new Set(keys.filter((k) => k.signer).map((k) => k.pubkey))
+  for (const b of [...(tx.meta?.preTokenBalances ?? []), ...(tx.meta?.postTokenBalances ?? [])]) if (b.owner) out.add(b.owner)
+  const all = [...(tx.transaction.message.instructions ?? []), ...(tx.meta?.innerInstructions ?? []).flatMap((i) => i.instructions)]
+  for (const ix of all) {
+    const p = ix.parsed && typeof ix.parsed === 'object' ? ix.parsed : null
+    if (ix.program === 'system' && p?.type === 'transfer') out.add(p.info.destination)
+  }
+  return [...out].slice(0, 8)
+}
+
 export async function explainTx(env: Env, sig: string, as?: string) {
   const tx = await getTx(env, sig)
   if (!tx || !tx.meta) throw new NotFound('Transaction not found on Solana mainnet. Check the signature, or wait a few seconds if it is brand new.')
-  const wallet = as ?? whoseTx(tx)
-  const facts = extractFacts(tx, wallet)
+  let wallet = as ?? whoseTx(tx)
+  let facts = extractFacts(tx, wallet)
+  // a spammer paid for this and only sent crumbs: the person pasting it is the one who got them
+  if (!as && tinySend(facts)) {
+    wallet = facts.sentTo[0]
+    facts = extractFacts(tx, wallet)
+  }
   const reclaim = await reclaimableNow(env, wallet, facts.opened.map((o) => o.account))
   const { lookup, sources } = await buildLookup(env, [facts], reclaim)
   const story = describe(facts, lookup)
   return {
     wallet,
-    signers: tx.transaction.message.accountKeys.filter((k) => k.signer).map((k) => k.pubkey),
+    parties: parties(tx),
     story,
     solNow: lookup.now(WSOL) ?? null,
     sources: { coin: [...sources.coin], pool: [...sources.pool] },
@@ -169,7 +193,8 @@ export function markLookalikes(stories: Story[]) {
     const twin = [...real].find((r) => r !== s.from && r.slice(0, 4) === s.from!.slice(0, 4) && r.slice(-4) === s.from!.slice(-4))
     if (twin) {
       s.flags.push('lookalike:' + twin)
-      s.extra.push(`Its address starts and ends like ${short(twin)}, an address you really dealt with. Only the middle is different.`)
+      s.sentence = s.sentence.replace(`from ${short(s.from)}`, `from a fake copy of ${short(twin)}`)
+      s.extra.push(`You really dealt with ${short(twin)}. This one only copies its first and last 4 characters, so it looks the same in a short list.`)
     }
   }
 }
