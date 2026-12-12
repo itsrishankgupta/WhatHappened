@@ -3,6 +3,7 @@
 import { PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js'
 import { rpc, type Env } from './rpc.ts'
 import { TOKEN_2022, TOKEN_PROGRAM } from './programs.ts'
+import { inrNow, tokenInfo } from './coingecko.ts'
 
 const CLOSE = 9
 const WITHDRAW_EXCESS = 38
@@ -15,6 +16,7 @@ export type RentAccount = {
   program: string
   action: 'close' | 'excess'
   back: number // lamports
+  symbol?: string | null
 }
 
 type Parsed = {
@@ -111,6 +113,8 @@ async function simulate(env: Env, b64: string, owner: string) {
 // builds the transactions (unsigned) and checks each one on a simulation first
 export async function buildRentBack(env: Env, owner: string) {
   const scan = await scanRent(env, owner)
+  const names = await tokenInfo(env, scan.accounts.slice(0, 60).map((a) => a.mint)).catch(() => new Map())
+  for (const a of scan.accounts) a.symbol = names.get(a.mint)?.symbol ?? null
   const ownerKey = new PublicKey(owner)
   const before = await rpc<{ value: number }>(env, 'getBalance', [owner, { commitment: 'confirmed' }])
   const { value: bh } = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
@@ -142,8 +146,10 @@ export async function buildRentBack(env: Env, owner: string) {
     })
     break
   }
+  const solInr = (await inrNow(env, ['solana']).catch(() => new Map<string, number>())).get('solana') ?? null
   return {
     owner,
+    solInr,
     balanceBefore: before.value,
     fee: FEE,
     totalBack: scan.back,

@@ -123,3 +123,30 @@ export async function inrNow(env: Env, coinIds: string[]): Promise<Map<string, n
   }
   return out
 }
+
+export type Transfer = { time: number; direction: 'in' | 'out'; from: string; to: string; symbol: string | null; amount: number | null }
+
+// who the wallet really sent to or got from (coingecko onchain wallet transfers, max 30 days a call)
+export async function walletTransfers(env: Env, wallet: string, from: number, to: number): Promise<Transfer[]> {
+  const out: Transfer[] = []
+  let cursor: string | null = null
+  for (let page = 0; page < 3; page++) {
+    type R = { data?: { attributes: Record<string, any> }[]; meta?: { next_cursor?: string | null } }
+    const path: string =
+      `/onchain/networks/solana/wallets/${wallet}/transfers?from=${from}&to=${to}&per_page=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '')
+    const r: R | null = await cg<R>(env, path, 3600).catch(() => null)
+    for (const { attributes: a } of r?.data ?? []) {
+      out.push({
+        time: Math.round(Date.parse(a.block_timestamp) / 1000),
+        direction: a.direction,
+        from: a.from_address,
+        to: a.to_address,
+        symbol: a.symbol ?? null,
+        amount: num(a.amount),
+      })
+    }
+    cursor = r?.meta?.next_cursor ?? null
+    if (!cursor) break
+  }
+  return out
+}

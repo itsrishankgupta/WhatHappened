@@ -1,6 +1,6 @@
 import { extractFacts, type Facts, type RawTx } from './facts.ts'
 import { describe, fmtInr, short, type Lookup, type Story } from './describe.ts'
-import { coinInrAt, inrNow, poolUsdAt, tokenInfo, type Price, type TokenInfo } from './coingecko.ts'
+import { coinInrAt, inrNow, poolUsdAt, tokenInfo, walletTransfers, type Price, type TokenInfo } from './coingecko.ts'
 import { getSignatures, getTx, mapLimit, rpc, type Env } from './rpc.ts'
 import { reclaimableNow, scanRent } from './rent.ts'
 import { USDC, USDT, WSOL } from './programs.ts'
@@ -137,6 +137,7 @@ export async function explainTx(env: Env, sig: string, as?: string) {
   const reclaim = await reclaimableNow(env, wallet, facts.opened.map((o) => o.account))
   const { lookup, sources } = await buildLookup(env, [facts], reclaim)
   const story = describe(facts, lookup)
+  if (story.kind === 'dust') await lookalikesFromHistory(env, wallet, [story])
   return {
     wallet,
     parties: parties(tx),
@@ -163,6 +164,7 @@ export async function explainWallet(env: Env, address: string, limit = 25, befor
   const { lookup, sources } = await buildLookup(env, facts, reclaim)
   const stories = facts.map((f) => describe(f, lookup))
   markLookalikes(stories)
+  await lookalikesFromHistory(env, address, stories)
 
   const solNow = lookup.now(WSOL) ?? null
   const fees = stories.reduce((s, x) => s + (x.fee?.inr ?? 0), 0)
@@ -182,6 +184,15 @@ export async function explainWallet(env: Env, address: string, limit = 25, befor
 }
 
 // a tiny transfer from an address that starts and ends like one you really dealt with
+const looksLike = (a: string, b: string) => a !== b && a.slice(0, 4) === b.slice(0, 4) && a.slice(-4) === b.slice(-4)
+
+function applyTwin(s: Story, twin: string) {
+  if (!s.from || s.flags.some((f) => f.startsWith('lookalike:'))) return
+  s.flags.push('lookalike:' + twin)
+  s.sentence = s.sentence.replace(`from ${short(s.from)}`, `from a fake copy of ${short(twin)}`)
+  s.extra.push(`You really dealt with ${short(twin)}. This one only copies its first and last 4 characters, so it looks the same in a short list.`)
+}
+
 export function markLookalikes(stories: Story[]) {
   const real = new Set<string>()
   for (const s of stories) {
@@ -190,12 +201,27 @@ export function markLookalikes(stories: Story[]) {
   }
   for (const s of stories) {
     if (s.kind !== 'dust' || !s.from) continue
-    const twin = [...real].find((r) => r !== s.from && r.slice(0, 4) === s.from!.slice(0, 4) && r.slice(-4) === s.from!.slice(-4))
-    if (twin) {
-      s.flags.push('lookalike:' + twin)
-      s.sentence = s.sentence.replace(`from ${short(s.from)}`, `from a fake copy of ${short(twin)}`)
-      s.extra.push(`You really dealt with ${short(twin)}. This one only copies its first and last 4 characters, so it looks the same in a short list.`)
-    }
+    const twin = [...real].find((r) => looksLike(r, s.from!))
+    if (twin) applyTwin(s, twin)
+  }
+}
+
+// older history from coingecko, for the crumbs we couldn't match from the page itself
+export async function lookalikesFromHistory(env: Env, wallet: string, stories: Story[]) {
+  const open = stories.filter((s) => s.kind === 'dust' && s.from && s.time && !s.flags.some((f) => f.startsWith('lookalike:')))
+  if (!open.length) return
+  // coingecko gives at most 30 days per call: the 29 days before the newest crumb
+  const newest = Math.max(...open.map((s) => s.time!))
+  const transfers = await walletTransfers(env, wallet, newest - 29 * 86400, newest + 3600).catch(() => [])
+  const crumbs = new Set(open.map((s) => s.from!))
+  const real = new Set<string>()
+  for (const t of transfers) {
+    if (t.direction === 'out' && !crumbs.has(t.to)) real.add(t.to)
+    if (t.direction === 'in' && !crumbs.has(t.from) && (t.amount ?? 0) >= 0.01) real.add(t.from)
+  }
+  for (const s of open) {
+    const twin = [...real].find((r) => looksLike(r, s.from!))
+    if (twin) applyTwin(s, twin)
   }
 }
 
