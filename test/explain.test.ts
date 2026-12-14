@@ -125,3 +125,28 @@ test('base58 both ways', () => {
   assert.equal(b58(b58decode(sig)), sig)
   assert.equal(b58decode('1112').length, 4)
 })
+
+// two rent-backs i really did on mainnet. addresses, signature and time are swapped for made-up ones
+const ME = '3DJPxyPDH3gtkcaoDS3pbUeuJHQF4EkWimJMVSXyQG71'
+
+test('a rent-back: an empty account closed', () => {
+  const f = extractFacts(tx('closed'), ME)
+  assert.equal(f.closed.length, 1)
+  assert.equal(f.closed[0].rent, 754475)
+  const s = describe(f, look())
+  assert.equal(s.kind, 'close')
+  assert.equal(s.sentence, 'An empty USDC account was closed. 0.000754 SOL of rent came back to you.')
+})
+
+test('a rent-back with a crumb: burned first, then closed, not "sent"', () => {
+  const f = extractFacts(tx('burnclose'), ME)
+  assert.equal(f.burned.length, 1)
+  assert.equal(f.burned[0].raw, 1n)
+  assert.equal(f.tokens.length, 0) // the burn is not a token leaving to someone
+  assert.equal(f.sentTo.length, 0)
+  assert.equal(f.fee, 5133) // our own small speed-up fee, kept by phantom
+  const s = describe(f, look())
+  assert.equal(s.kind, 'close')
+  assert.equal(s.sentence, 'Your USDC account was closed. 0.000754 SOL of rent came back to you.')
+  assert.equal(s.extra[0], 'Its last 0.000001 USDC was burned first, because an account only closes when it is empty.')
+})

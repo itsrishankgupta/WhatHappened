@@ -191,10 +191,11 @@ export function describe(f: Facts, look: Lookup): Story {
     story.kind = 'close'
     const back = f.closed.filter((c) => c.to === f.wallet)
     const total = back.reduce((s, c) => s + c.rent, 0)
+    const crumbs = f.burned.length > 0
     story.sentence =
       back.length === 1
-        ? `An empty ${symbol(back[0].mint)} account was closed. ${sol(total)} SOL of rent came back to you.`
-        : `${back.length} empty token accounts were closed. ${sol(total)} SOL of rent came back to you.`
+        ? `${crumbs ? 'Your' : 'An empty'} ${symbol(back[0].mint)} account was closed. ${sol(total)} SOL of rent came back to you.`
+        : `${back.length} ${crumbs ? '' : 'empty '}token accounts were closed. ${sol(total)} SOL of rent came back to you.`
     story.money = { label: 'Rent that came back', ...value({ mint: WSOL, raw: BigInt(total), decimals: 9 }) }
     story.tagWhy = 'You already got it back.'
   } else if (f.excessBack > 0) {
@@ -220,7 +221,7 @@ export function describe(f: Facts, look: Lookup): Story {
 
   if (f.burned.length && f.ok) {
     const crumbs = join(f.burned.map((c) => amount({ ...c, raw: -c.raw })))
-    story.extra.push(`First, the last ${crumbs} left in it was burned. Accounts only close when they are empty.`)
+    story.extra.push(`Its last ${crumbs} was burned first, because an account only closes when it is empty.`)
   }
   if (f.feeInTokens.length && f.ok) {
     story.extra.push(`The app that paid the network fee for you took ${join(f.feeInTokens.map((c) => amount({ ...c, raw: -c.raw })))} for it.`)
