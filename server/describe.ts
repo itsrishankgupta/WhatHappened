@@ -2,6 +2,7 @@
 import type { Change, Facts, FailReason } from './facts.ts'
 import type { Price, TokenInfo } from './coingecko.ts'
 import { USDC, USDT, WSOL } from './programs.ts'
+import { impostorOf } from './impostor.ts'
 
 export type Lookup = {
   info(mint: string): TokenInfo | undefined
@@ -74,10 +75,14 @@ function appLabel(app: string | undefined): string | null {
 }
 
 export function describe(f: Facts, look: Lookup): Story {
+  const rawSymbol = (mint: string) => (look.info(mint)?.symbol ?? look.meta(mint)?.symbol ?? '').trim()
+  const fakeOf = (mint: string) => (mint === WSOL ? null : impostorOf(mint, rawSymbol(mint), !!look.info(mint)?.coinId))
   const symbol = (mint: string) => {
     if (mint === WSOL) return 'SOL'
-    const s = look.info(mint)?.symbol ?? look.meta(mint)?.symbol
-    return s && s.trim() ? s.trim() : `an unknown token (${short(mint)})`
+    const fake = fakeOf(mint)
+    if (fake) return `a fake "${fake}"`
+    const s = rawSymbol(mint)
+    return s ? s : `an unknown token (${short(mint)})`
   }
   const name = (mint: string) => look.info(mint)?.name ?? look.meta(mint)?.name ?? ''
   const junk = (mint: string) => {
@@ -86,10 +91,15 @@ export function describe(f: Facts, look: Lookup): Story {
     if (i?.coinId) return false
     return !(i?.reserveUsd != null && i.reserveUsd >= 1000)
   }
+  // for "a new ___ account" lines
+  const accountName = (mint: string) => {
+    const s = symbol(mint)
+    return s.startsWith('a fake') ? s.slice(2) : s.startsWith('an unknown') ? 'unknown token' : s
+  }
   const amount = (c: Change) => {
     const n = Math.abs(Number(c.raw)) / 10 ** c.decimals
     const s = symbol(c.mint)
-    return s.startsWith('an unknown') ? `${fmtNum(n)} of ${s}` : `${fmtNum(n)} ${s}`
+    return s.startsWith('an unknown') || s.startsWith('a fake') ? `${fmtNum(n)} of ${s}` : `${fmtNum(n)} ${s}`
   }
   const join = (xs: string[]) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1])
   const value = (c: Change) => {
@@ -194,7 +204,7 @@ export function describe(f: Facts, look: Lookup): Story {
     const crumbs = f.burned.length > 0
     story.sentence =
       back.length === 1
-        ? `${crumbs ? 'Your' : 'An empty'} ${symbol(back[0].mint)} account was closed. ${sol(total)} SOL of rent came back to you.`
+        ? `${crumbs ? 'Your' : 'An empty'} ${accountName(back[0].mint)} account was closed. ${sol(total)} SOL of rent came back to you.`
         : `${back.length} ${crumbs ? '' : 'empty '}token accounts were closed. ${sol(total)} SOL of rent came back to you.`
     story.money = { label: 'Rent that came back', ...value({ mint: WSOL, raw: BigInt(total), decimals: 9 }) }
     story.tagWhy = 'You already got it back.'
@@ -212,6 +222,13 @@ export function describe(f: Facts, look: Lookup): Story {
   } else if (f.fee > 0 || f.walletSigned) {
     story.kind = 'fee'
     story.sentence = `You used ${named ?? 'an app'}. Nothing moved except the network fee.`
+  } else if (named === 'Compressed NFT' && !f.walletSigned) {
+    // free nfts dropped into wallets are nearly always bait for a fake claim site
+    story.kind = 'spam'
+    story.sentence = 'Someone sent you a free NFT. Almost all of these are spam.'
+    story.tag = 'careful'
+    story.tagText = 'Careful: ignore it.'
+    story.tagWhy = "Free NFTs like this usually point to a fake 'claim' website that empties wallets. Don't open links in it."
   } else {
     story.kind = 'other'
     story.sentence = named
@@ -235,7 +252,7 @@ export function describe(f: Facts, look: Lookup): Story {
     const who = payer === f.wallet ? '' : payer ? ` (${short(payer)} paid it)` : ''
     const line =
       opened.length === 1
-        ? `A new ${symbol(opened[0].mint)} account was opened in your wallet, holding ${sol(rent)} SOL as rent${who}.`
+        ? `A new ${accountName(opened[0].mint)} account was opened in your wallet, holding ${sol(rent)} SOL as rent${who}.`
         : `${opened.length} new token accounts were opened in your wallet, holding ${sol(rent)} SOL as rent${who}.`
     if (story.kind === 'open') {
       story.sentence = line
@@ -247,6 +264,15 @@ export function describe(f: Facts, look: Lookup): Story {
   if (story.kind !== 'close' && f.closed.some((c) => c.to === f.wallet)) {
     const back = f.closed.filter((c) => c.to === f.wallet).reduce((s, c) => s + c.rent, 0)
     story.extra.push(`An empty account was closed too, and ${sol(back)} SOL of rent came back.`)
+  }
+
+  const fakes = [...new Set(f.tokens.map((c) => fakeOf(c.mint)).filter((x): x is string => !!x))]
+  if (fakes.length && f.ok) {
+    story.flags.push(...fakes.map((x) => 'impostor:' + x))
+    story.tag = 'careful'
+    story.tagText = `Careful: this is not real ${fakes.join(' or ')}.`
+    story.tagWhy = `Its name copies ${fakes.join(' and ')}, but the real one has a single official address on Solana and this isn't it. Nobody will pay real money for it.`
+    story.money = null
   }
 
   for (const o of f.opened) story.backNow += look.reclaimable(o.account) ?? 0

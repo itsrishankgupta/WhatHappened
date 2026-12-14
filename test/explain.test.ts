@@ -14,11 +14,15 @@ const tx = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}
 
 // test prices in rupees, not real ones
 const PRICES: Record<string, number> = { [WSOL]: 5000, [USDC]: 90, [JUP]: 18 }
-function look(opts: { symbols?: Record<string, string>; reclaim?: Record<string, number> } = {}): Lookup {
+function look(opts: { symbols?: Record<string, string>; unlisted?: Record<string, string>; reclaim?: Record<string, number> } = {}): Lookup {
   const symbols: Record<string, string> = { [USDC]: 'USDC', [JUP]: 'JUP', ...opts.symbols }
   return {
     info: (m) =>
-      symbols[m] ? { mint: m, name: symbols[m], symbol: symbols[m], decimals: null, coinId: 'test-' + m.slice(0, 4), reserveUsd: 1e6, priceUsd: 1 } : undefined,
+      symbols[m]
+        ? { mint: m, name: symbols[m], symbol: symbols[m], decimals: null, coinId: 'test-' + m.slice(0, 4), reserveUsd: 1e6, priceUsd: 1 }
+        : opts.unlisted?.[m]
+          ? { mint: m, name: opts.unlisted[m], symbol: opts.unlisted[m], decimals: null, coinId: null, reserveUsd: 0, priceUsd: null }
+          : undefined,
     meta: () => undefined,
     then: (m) => (PRICES[m] ? { inr: PRICES[m], how: 'hour', at: 0 } : undefined),
     now: (m) => PRICES[m],
@@ -149,4 +153,27 @@ test('a rent-back with a crumb: burned first, then closed, not "sent"', () => {
   assert.equal(s.kind, 'close')
   assert.equal(s.sentence, 'Your USDC account was closed. 0.000754 SOL of rent came back to you.')
   assert.equal(s.extra[0], 'Its last 0.000001 USDC was burned first, because an account only closes when it is empty.')
+})
+
+const FAKER = 'JCJVrxXRF6cvfox2KF572ssh3mZh2iGh3KsWV2CWxArV'
+
+test('a token named with look-alike letters is called a fake, never "USDT"', () => {
+  const f = extractFacts(tx('fakeswap'), FAKER)
+  const fake = f.tokens[0].mint
+  const s = describe(f, look({ unlisted: { [fake]: 'ՍՏⅮТ' } }))
+  assert.equal(s.tag, 'careful')
+  assert.equal(s.sentence, 'You swapped 0.00262 SOL for 1,26,07,15,079 of a fake "USDT".')
+  assert.match(s.extra[0], /^A new fake "USDT" account was opened/)
+  assert.equal(s.tagText, 'Careful: this is not real USDT.')
+  assert.ok(!s.sentence.includes('ՍՏⅮТ'))
+})
+
+test('sending a fake coin is flagged too, and real names are left alone', () => {
+  const f = extractFacts(tx('fakesend'), FAKER)
+  const fake = f.tokens[0].mint
+  const s = describe(f, look({ unlisted: { [fake]: 'ՍЅᎠТ' } }))
+  assert.equal(s.tag, 'careful')
+  assert.match(s.sentence, /^You sent 30,000 of a fake "USDT" to BMHG…vmod\.$/)
+  const real = describe(f, look({ symbols: { [fake]: 'wUSDT' } }))
+  assert.notEqual(real.tag, 'careful')
 })
