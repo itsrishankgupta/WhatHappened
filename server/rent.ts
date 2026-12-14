@@ -1,22 +1,46 @@
-// rent you can take back: close empty token accounts, and pull the extra rent out of
-// accounts opened before the rent cut (SIMD-0437, WithdrawExcessLamports). nothing else.
-import { PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js'
+// rent you can take back: close empty token accounts, burn a crumb worth under ₹1 and close,
+// and pull the extra rent out of accounts opened before the rent cut (SIMD-0437,
+// WithdrawExcessLamports). nothing else.
+import { ComputeBudgetProgram, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js'
 import { rpc, type Env } from './rpc.ts'
 import { TOKEN_2022, TOKEN_PROGRAM } from './programs.ts'
 import { inrNow, tokenInfo } from './coingecko.ts'
 
 const CLOSE = 9
+const BURN_CHECKED = 15
 const WITHDRAW_EXCESS = 38
+// a swap with "max" often leaves one tiny unit behind, and that locks the whole rent
+const CRUMB_INR = 1
 const FEE = 5000 // one signature
 const PER_TX = 20
+// a small speed-up fee of our own. without one, phantom adds its own (it added 75,000 lamports in our test)
+const MICRO_LAMPORTS_PER_CU = 100_000
 
 export type RentAccount = {
   account: string
   mint: string
   program: string
-  action: 'close' | 'excess'
+  action: 'close' | 'excess' | 'burn'
   back: number // lamports
+  burn?: { raw: string; decimals: number; inr: number }
   symbol?: string | null
+}
+
+// rupees for one whole token, only for real tokens (listed, or with real buyers)
+type Prices = Map<string, number>
+
+async function pricesFor(env: Env, mints: string[]): Promise<Prices> {
+  const out: Prices = new Map()
+  if (!mints.length) return out
+  const infos = await tokenInfo(env, mints).catch(() => new Map())
+  const ids = [...infos.values()].map((i) => i.coinId).filter((x): x is string => !!x)
+  const now = await inrNow(env, ids).catch(() => new Map<string, number>())
+  const fx = now.get('usd-coin')
+  for (const [mint, i] of infos) {
+    if (i.coinId && now.has(i.coinId)) out.set(mint, now.get(i.coinId)!)
+    else if ((i.reserveUsd ?? 0) >= 1000 && i.priceUsd != null && fx) out.set(mint, i.priceUsd * fx)
+  }
+  return out
 }
 
 type Parsed = {
@@ -35,7 +59,7 @@ function minRent(env: Env, size: number) {
   return minCache.get(size)!
 }
 
-async function judge(env: Env, owner: string, a: Parsed): Promise<RentAccount | null> {
+async function judge(env: Env, owner: string, a: Parsed, prices: Prices): Promise<RentAccount | null> {
   const info = a.account.data.parsed?.info
   if (!info || info.owner !== owner) return null
   if (info.state === 'frozen') return null
@@ -50,6 +74,15 @@ async function judge(env: Env, owner: string, a: Parsed): Promise<RentAccount | 
   }
   // wrapped sol can't use the excess instruction, and we never unwrap someone's sol for them
   if (info.isNative) return null
+  const decimals = Number(info.tokenAmount?.decimals ?? 0)
+  const perToken = prices.get(info.mint)
+  const closable = !withheld && (!info.closeAuthority || info.closeAuthority === owner) && !info.delegate
+  if (perToken != null && closable) {
+    const inr = (Number(amount) / 10 ** decimals) * perToken
+    if (inr < CRUMB_INR) {
+      return { account: a.pubkey, mint: info.mint, program, action: 'burn', back: a.account.lamports, burn: { raw: amount.toString(), decimals, inr } }
+    }
+  }
   const size = a.account.space ?? a.account.data.space ?? 165
   const min = await minRent(env, size)
   const extra = a.account.lamports - min
@@ -64,7 +97,9 @@ export async function scanRent(env: Env, owner: string) {
     ),
   )
   const all = lists.flatMap((l) => l.value)
-  const judged = (await Promise.all(all.map((a) => judge(env, owner, a)))).filter((x): x is RentAccount => !!x)
+  const holding = all.filter((a) => a.account.data.parsed?.info?.tokenAmount?.amount !== '0').map((a) => a.account.data.parsed!.info.mint as string)
+  const prices = await pricesFor(env, [...new Set(holding)])
+  const judged = (await Promise.all(all.map((a) => judge(env, owner, a, prices)))).filter((x): x is RentAccount => !!x)
   judged.sort((a, b) => b.back - a.back)
   return {
     accounts: judged,
@@ -78,26 +113,47 @@ export async function reclaimableNow(env: Env, owner: string, accounts: string[]
   const out = new Map<string, number>()
   if (!accounts.length) return out
   const r = await rpc<{ value: (Parsed['account'] | null)[] }>(env, 'getMultipleAccounts', [accounts, { encoding: 'jsonParsed', commitment: 'confirmed' }])
+  const mints = r.value.map((acc) => acc?.data.parsed?.info?.mint).filter((m): m is string => !!m)
+  const prices = await pricesFor(env, [...new Set(mints)])
   await Promise.all(
     r.value.map(async (acc, i) => {
       if (!acc) return
-      const j = await judge(env, owner, { pubkey: accounts[i], account: acc })
+      const j = await judge(env, owner, { pubkey: accounts[i], account: acc }, prices)
       if (j) out.set(accounts[i], j.back)
     }),
   )
   return out
 }
 
-function instruction(a: RentAccount, owner: PublicKey) {
-  return new TransactionInstruction({
-    programId: new PublicKey(a.program),
+function instructions(a: RentAccount, owner: PublicKey): TransactionInstruction[] {
+  const program = new PublicKey(a.program)
+  const account = new PublicKey(a.account)
+  const back = (code: number) =>
+    new TransactionInstruction({
+      programId: program,
+      keys: [
+        { pubkey: account, isSigner: false, isWritable: true },
+        { pubkey: owner, isSigner: false, isWritable: true }, // the sol goes back to the owner, nowhere else
+        { pubkey: owner, isSigner: true, isWritable: false },
+      ],
+      data: Buffer.from([code]),
+    })
+  if (a.action === 'excess') return [back(WITHDRAW_EXCESS)]
+  if (a.action === 'close') return [back(CLOSE)]
+  const data = Buffer.alloc(10)
+  data[0] = BURN_CHECKED
+  data.writeBigUInt64LE(BigInt(a.burn!.raw), 1)
+  data[9] = a.burn!.decimals
+  const burn = new TransactionInstruction({
+    programId: program,
     keys: [
-      { pubkey: new PublicKey(a.account), isSigner: false, isWritable: true },
-      { pubkey: owner, isSigner: false, isWritable: true }, // the sol goes back to the owner, nowhere else
+      { pubkey: account, isSigner: false, isWritable: true },
+      { pubkey: new PublicKey(a.mint), isSigner: false, isWritable: true },
       { pubkey: owner, isSigner: true, isWritable: false },
     ],
-    data: Buffer.from([a.action === 'close' ? CLOSE : WITHDRAW_EXCESS]),
+    data,
   })
+  return [burn, back(CLOSE)]
 }
 
 type Sim = { err: unknown; logs: string[] | null; unitsConsumed?: number; accounts?: ({ lamports: number } | null)[] | null }
@@ -119,27 +175,47 @@ export async function buildRentBack(env: Env, owner: string) {
   const before = await rpc<{ value: number }>(env, 'getBalance', [owner, { commitment: 'confirmed' }])
   const { value: bh } = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
 
-  const txs: { base64: string; accounts: RentAccount[]; back: number; ok: boolean; error: string | null; balanceAfter: number | null }[] = []
+  const txs: { base64: string; accounts: RentAccount[]; back: number; fee: number; ok: boolean; error: string | null; balanceAfter: number | null }[] = []
+  const build = (batch: RentAccount[], budget?: { units: number }) => {
+    const tx = new Transaction({ feePayer: ownerKey, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight })
+    if (budget) {
+      tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: budget.units }))
+      tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: MICRO_LAMPORTS_PER_CU }))
+    }
+    for (const a of batch) tx.add(...instructions(a, ownerKey))
+    return tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64')
+  }
   let pool = scan.accounts.filter((a) => a.back > FEE)
   // one transaction for now, the biggest ones first. the page offers "again" for the rest
   for (let tries = 0; tries < 4 && pool.length; tries++) {
-    const batch = pool.slice(0, PER_TX)
-    const tx = new Transaction({ feePayer: ownerKey, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight })
-    for (const a of batch) tx.add(instruction(a, ownerKey))
-    const base64 = tx.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64')
-    const sim = await simulate(env, base64, owner)
-    const err = sim.err as { InstructionError?: [number, unknown] } | null
-    if (err?.InstructionError) {
-      // drop the account that failed and try again
-      const bad = batch[err.InstructionError[0]]
+    const batch: RentAccount[] = []
+    let room = 26 // account keys that fit comfortably in one transaction
+    for (const a of pool) {
+      const need = a.action === 'burn' ? 2 : 1
+      if (need > room || batch.length >= PER_TX) break
+      batch.push(a)
+      room -= need
+    }
+    // first run measures the work, so the speed-up fee pays for exactly that much
+    const probe = await simulate(env, build(batch), owner)
+    const probeErr = probe.err as { InstructionError?: [number, unknown] } | null
+    if (probeErr?.InstructionError) {
+      // drop the account that failed and try again (a burn is two instructions)
+      let ix = probeErr.InstructionError[0]
+      const bad = batch.find((a) => (ix -= a.action === 'burn' ? 2 : 1) < 0)
       pool = pool.filter((a) => a !== bad)
       continue
     }
-    const back = batch.reduce((s, a) => s + a.back, 0)
+    const units = Math.ceil((probe.unitsConsumed ?? 2000 + 3000 * batch.length) * 1.25) + 1000
+    const base64 = build(batch, { units })
+    const sim = await simulate(env, base64, owner)
+    const err = sim.err
+    const fee = FEE + Math.ceil((units * MICRO_LAMPORTS_PER_CU) / 1_000_000)
     txs.push({
       base64,
       accounts: batch,
-      back,
+      back: batch.reduce((s, a) => s + a.back, 0),
+      fee,
       ok: !err,
       error: err ? JSON.stringify(err) : null,
       balanceAfter: sim.accounts?.[0]?.lamports ?? null,
@@ -151,7 +227,7 @@ export async function buildRentBack(env: Env, owner: string) {
     owner,
     solInr,
     balanceBefore: before.value,
-    fee: FEE,
+    fee: txs[0]?.fee ?? FEE,
     totalBack: scan.back,
     accountsTotal: scan.accounts.length,
     txs,

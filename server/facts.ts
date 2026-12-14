@@ -61,6 +61,7 @@ export type Facts = {
   appDeposits: number // lamports the wallet put into accounts an app opened (mostly refundable)
   excessBack: number // lamports back from WithdrawExcessLamports
   feeInTokens: Change[] // gasless: what the app that paid the sol fee took in tokens instead
+  burned: Change[] // tokens the wallet destroyed on purpose (crumbs burned before closing an account)
   sentTo: string[]
   receivedFrom: string[]
   apps: string[] // names, or 'program:<id>' when we don't know it
@@ -195,6 +196,25 @@ export function extractFacts(tx: RawTx, wallet: string): Facts {
     if (si >= 0) excessBack += pre[si] - post[si]
   }
 
+  // burned on purpose is not sent anywhere, so keep it out of the token changes
+  const burned: Change[] = []
+  for (const ix of all) {
+    const p = info(ix)
+    if (!p || (ix.program !== 'spl-token' && ix.program !== 'spl-token-2022') || (p.type !== 'burn' && p.type !== 'burnChecked')) continue
+    const src = p.info.account as string
+    if ((ownerOf.get(src) ?? p.info.authority) !== wallet) continue
+    const bal = [...preTb, ...postTb].find((b) => keys[b.accountIndex] === src)
+    const mint = p.info.mint ?? bal?.mint
+    const decimals = p.info.tokenAmount?.decimals ?? bal?.uiTokenAmount.decimals
+    if (!mint || decimals == null) continue
+    const raw = BigInt(p.info.tokenAmount?.amount ?? p.info.amount ?? 0)
+    const c = burned.find((x) => x.mint === mint)
+    if (c) c.raw += raw
+    else burned.push({ mint, raw, decimals })
+    const n = net.get(mint)
+    if (n) n.raw += raw
+  }
+
   let tips = 0
   const feeInTokens: Change[] = []
   const sentTo = new Set<string>()
@@ -273,6 +293,7 @@ export function extractFacts(tx: RawTx, wallet: string): Facts {
     appDeposits,
     excessBack,
     feeInTokens,
+    burned,
     sentTo: [...sentTo],
     receivedFrom: [...receivedFrom],
     apps,

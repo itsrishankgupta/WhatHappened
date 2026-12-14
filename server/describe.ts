@@ -218,6 +218,10 @@ export function describe(f: Facts, look: Lookup): Story {
       : 'An app touched your wallet, but nothing moved in or out.'
   }
 
+  if (f.burned.length && f.ok) {
+    const crumbs = join(f.burned.map((c) => amount({ ...c, raw: -c.raw })))
+    story.extra.push(`First, the last ${crumbs} left in it was burned. Accounts only close when they are empty.`)
+  }
   if (f.feeInTokens.length && f.ok) {
     story.extra.push(`The app that paid the network fee for you took ${join(f.feeInTokens.map((c) => amount({ ...c, raw: -c.raw })))} for it.`)
   }
