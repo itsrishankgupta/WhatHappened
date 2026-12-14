@@ -4,8 +4,10 @@ import { fmtInr, short } from './describe.ts'
 import { buildRentBack } from './rent.ts'
 import { CgError } from './coingecko.ts'
 import { RpcError, type Env } from './rpc.ts'
+import { heliusHooks, onHelius, onTelegram, type WatchEnv } from './watch.ts'
 
-type WorkerEnv = Env & { ASSETS?: { fetch: (r: Request) => Promise<Response> } }
+type WorkerEnv = WatchEnv & { ASSETS?: { fetch: (r: Request) => Promise<Response> }; TELEGRAM_BOT_USERNAME?: string }
+type Ctx = { waitUntil(p: Promise<unknown>): void }
 
 const SIG = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/
 const ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -103,9 +105,27 @@ async function api(url: URL, env: Env): Promise<Response> {
   }
 }
 
+// answer telegram and helius at once, do the work after
+function later(ctx: Ctx | undefined, work: Promise<unknown>) {
+  const safe = work.catch((e) => console.error('watch', e))
+  if (ctx) ctx.waitUntil(safe)
+  return new Response('ok')
+}
+
 export default {
-  async fetch(req: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(req: Request, env: WorkerEnv, ctx?: Ctx): Promise<Response> {
     const url = new URL(req.url)
+    if (req.method === 'POST' && url.pathname === '/tg') {
+      if (!env.TELEGRAM_SECRET || req.headers.get('x-telegram-bot-api-secret-token') !== env.TELEGRAM_SECRET) return new Response('no', { status: 401 })
+      const update = await req.json().catch(() => null)
+      return later(ctx, onTelegram(env, update, heliusHooks(env)))
+    }
+    if (req.method === 'POST' && url.pathname === '/hook') {
+      if (!env.HELIUS_HOOK_SECRET || req.headers.get('authorization') !== env.HELIUS_HOOK_SECRET) return new Response('no', { status: 401 })
+      const body = await req.json().catch(() => null)
+      return later(ctx, onHelius(env, body))
+    }
+    if (url.pathname === '/api/config') return json({ bot: env.TELEGRAM_BOT_USERNAME ?? null }, 200, 300)
     if (url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET') return json({ error: 'GET only' }, 405)
       return api(url, env)
