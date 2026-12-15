@@ -60,7 +60,7 @@ async function page(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
       const m = s.money
       title = s.sentence
       desc = [m ? `${m.label}: ${money(m.then, r.cur)} then, ${money(m.now, r.cur)} now.` : '', s.tagText].filter(Boolean).join(' ')
-      image = `/img/og-${s.tag}.png`
+      image = s.tag === 'careful' ? '/img/og-careful.png' : s.ok && s.kind === 'send' ? '/img/og-fine.png' : '/img/og.png'
     }
   } else if (wallet) {
     title = `What happened in wallet ${short(wallet[1])}`
@@ -68,17 +68,17 @@ async function page(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
   }
   if (title) {
     html = html
-      .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)}</title>`)
-      .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(title)}`)
+      .replace(/<title>[^<]*<\/title>/, () => `<title>${attr(title!)}</title>`)
+      .replace(/(<meta property="og:title" content=")[^"]*/, (_m, head) => head + attr(title!))
   }
   if (desc) {
     html = html
-      .replace(/(<meta property="og:description" content=")[^"]*/, `$1${attr(desc)}`)
-      .replace(/(<meta name="description" content=")[^"]*/, `$1${attr(desc)}`)
+      .replace(/(<meta property="og:description" content=")[^"]*/, (_m, head) => head + attr(desc!))
+      .replace(/(<meta name="description" content=")[^"]*/, (_m, head) => head + attr(desc!))
   }
   html = html
-    .replace(/(<meta property="og:image" content=")[^"]*/, `$1${url.origin}${image}`)
-    .replace('</head>', `<meta property="og:url" content="${attr(url.href)}">\n</head>`)
+    .replace(/(<meta property="og:image" content=")[^"]*/, (_m, head) => head + `${url.origin}${image}`)
+    .replace('</head>', () => `<meta property="og:url" content="${attr(url.href)}">\n</head>`)
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } })
 }
 
