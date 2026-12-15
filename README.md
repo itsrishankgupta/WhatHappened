@@ -6,16 +6,18 @@ On 19 Oct 2026 a Solana wallet sent 1,902 USDC to `CT6H…Bosi`. 65 seconds late
 
 WhatHappened does two things about that. Before you pay, you paste the address and get a yes or a stop. After you pay, you get one plain message that says what happened.
 
+Live: https://whathappenedpay.vercel.app
+
 Video (1 min 48 s): https://youtu.be/f3ZFB0R1dZM
 
 ## Judges: 60 seconds
 
 No wallet needed for 1 to 4.
 
-1. Open the page and tap **a fake one**. It says stop, shows the fake next to the real address, and who the wallet really paid.
+1. Open the [live page](https://whathappenedpay.vercel.app) and tap **a fake one**. It says stop, shows the fake next to the real address, and who the wallet really paid.
 2. Tap **a real one**. It says yes, paid twice, last time 1,902 USDC on 19 Oct 2026.
 3. Tap the two addresses under "Which one is the scammer?".
-4. Open **After you pay**, paste any busy Solana address, tap **Message me here**. The next time that wallet moves, your browser tells you.
+4. Open [After you pay](https://whathappenedpay.vercel.app/after), paste any busy Solana address, tap **Message me here**. The next time that wallet moves, your browser tells you.
 5. With a wallet: check an address, type an amount, pay from the same page. The page tells you when it arrived, and a message follows a few seconds later.
 
 ## Why I built this
@@ -86,6 +88,8 @@ npm run dev
 ```
 
 Open http://localhost:8787. Add your Coingecko and Helius keys to `.env` first for live answers.
+
+`npm run build` makes the hosted version: the same code as one Vercel function, a free Redis to remember who wants messages, and a Helius webhook that calls it when a watched wallet moves.
 
 `npm test` runs 22 tests offline, on saved real transactions. `npm run speed` listens to live payments and times how long a message takes. On 15 Dec it heard 7 payments: 3 seconds from landing to message in the middle case, 6.5 for the slowest.
 
