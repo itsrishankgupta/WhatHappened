@@ -1,5 +1,5 @@
 import { moodFor } from './mascot.js'
-import { $, api, called, faces, keep, twins, view, withNames } from './ui.js'
+import { $, api, called, faces, keep, line, twins, view } from './ui.js'
 import { cur, day, esc, money, num, short, sol, when } from './format.js'
 import { CURRENCIES } from './money.js'
 import { showBefore } from './before.js'
@@ -85,9 +85,9 @@ async function showTx(sig, as) {
   <section class="grid two">
     <article class="card story">
       <div class="story-head"><span class="face" data-face="${moodFor(s.tag)}"></span><div class="when">${esc(when(s.time))}${s.app ? `<br>${esc(s.app)}` : ''}</div></div>
-      <p class="sentence">${esc(withNames(title))}</p>
+      <p class="sentence">${line(title)}</p>
       ${s.kind === 'failed' ? `<p class="extra">${esc(s.sentence)}</p>` : ''}
-      ${extra.map((x) => `<p class="extra">${esc(withNames(x))}</p>`).join('')}
+      ${extra.map((x) => `<p class="extra">${line(x)}</p>`).join('')}
       ${moneyBlock(s)}
       ${s.tag === 'careful' ? `<div class="note ${tone}"><b>${esc(s.tagText)}</b><p>${esc(s.tagWhy)}</p>${twin && s.from ? twins(twin, s.from) : ''}</div>` : ''}
       ${s.tag === 'back' ? `<div class="note go"><b>${esc(s.tagText)}</b><a class="pill go" href="/wallet/${d.wallet}#rent" data-link>Get it back</a></div>` : ''}
@@ -215,7 +215,7 @@ function row(s, addr) {
   const v = s.money?.now != null ? money(s.money.now) : ''
   return `<li><a href="/tx/${s.sig}?as=${addr}" data-link class="${s.tag === 'careful' ? 'bad' : ''}">
     <span class="face" data-face="${moodFor(s.tag)}"></span>
-    <span class="s">${esc(withNames(s.sentence))}</span>
+    <span class="s">${line(s.sentence)}</span>
     <span class="d">${esc(when(s.time))}</span>
     <span class="v">${v}</span>
   </a></li>`

@@ -51,7 +51,7 @@ test('does the exchange take it', () => {
   ]
   assert.equal(answer(rows, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'USDC'), 'yes')
   assert.equal(answer(rows, 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', 'BONK'), 'paused')
-  assert.equal(answer(rows, 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzkKcFu7uBEDKtr', 'EURC'), 'unknown')
+  assert.equal(answer(rows, 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr', 'EURC'), 'unknown')
   assert.equal(answer(rows, 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', 'USDT'), 'no')
   assert.equal(answer(rows, 'SOL', 'SOL'), 'yes')
 })

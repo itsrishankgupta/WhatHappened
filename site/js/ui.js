@@ -67,4 +67,7 @@ export function twins(real, fake) {
 // four letters at a time, easy to read out on the phone
 export const groups = (a) => `<code class="groups">${a.match(/.{1,4}/g).map((g) => `<span>${esc(g)}</span>`).join('')}</code>`
 
-export const bubble = (n) => `<div class="bubble ${n.tone === 'careful' ? 'careful' : ''}"><span class="face" data-face="${n.tone === 'careful' ? 'careful' : 'happy'}"></span><div><b>${esc(withNames(n.title))}</b><p>${esc(withNames(n.body))}</p></div></div>`
+// keeps CT6H…Bosi on one line
+export const line = (text) => esc(withNames(text)).replace(/\w{4}…\w{4}/g, '<span class="nb">$&</span>')
+
+export const bubble = (n) => `<div class="bubble ${n.tone === 'careful' ? 'careful' : ''}"><span class="face" data-face="${n.tone === 'careful' ? 'careful' : 'happy'}"></span><div><b>${line(n.title)}</b><p>${line(n.body)}</p></div></div>`

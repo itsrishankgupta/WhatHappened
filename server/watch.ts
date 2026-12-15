@@ -6,7 +6,8 @@ import { extractFacts } from './facts.ts'
 import { copies, judge, paidHistory, recentPaid } from './before.ts'
 import { getSignatures, getTx, rpc, type Env } from './rpc.ts'
 import { sendPush, type PushEnv, type PushSub } from './push.ts'
-import { TOKEN_2022, TOKEN_PROGRAM, USDC, USDT } from './programs.ts'
+import { TOKEN_2022, TOKEN_PROGRAM } from './programs.ts'
+import { COINS } from '../site/js/coins.js'
 import { curForLocale, money, okCur } from '../site/js/money.js'
 
 export type Store = {
@@ -31,7 +32,7 @@ type Person = { cur: string; wallets: string[]; push?: PushSub }
 export type Note = { title: string; body: string; url: string; tone: 'fine' | 'careful'; quiet: boolean }
 
 const ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
-const DOLLARS = new Set([USDC, USDT, '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo', '2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH', 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzkKcFu7uBEDKtr'])
+const DOLLARS = new Set(Object.values(COINS))
 const MAX_WALLETS = 3
 const MAX_ACCOUNTS = 150
 

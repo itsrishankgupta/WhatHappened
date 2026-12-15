@@ -22,14 +22,15 @@ export async function showAfter(go) {
     <div>
       <h1>Money moved? <em>You'll know.</em></h1>
       <form class="card ask" id="msg" novalidate>
-        <textarea id="mine" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your own address" aria-label="Your Solana address">${esc(keep.get('me') ?? '')}</textarea>
+        <textarea id="mine" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your address" aria-label="Your Solana address">${esc(keep.get('me') ?? '')}</textarea>
         <div id="msgAct"></div>
         <button class="plain-link" type="button" id="past">See what already happened</button>
       </form>
       <div id="msgOut" class="result"></div>
     </div>
-    <aside class="card black feed"><p class="muted">Sample messages, from real payments</p><div id="feed"></div></aside>
+    <aside class="card black feed"><span class="face perch" data-face="happy"></span><p class="muted">Sample messages, from real payments</p><div id="feed"></div></aside>
   </section>`
+  faces(view)
   const read = () => {
     const p = parse($('mine').value)
     if (p?.kind !== 'wallet' || !ADDR.test(p.id)) {

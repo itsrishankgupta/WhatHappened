@@ -98,7 +98,7 @@ export async function buildPayment(env: Env, ask: { from: string; to: string; mi
 
 function why(s: Sim) {
   const text = JSON.stringify(s.err) + (s.logs ?? []).join(' ')
-  if (/insufficient lamports|InsufficientFunds|AccountNotFound/i.test(text)) return 'Not enough SOL in your wallet for this payment and its fee.'
+  if (/insufficient lamports|InsufficientFunds|AccountNotFound|InvalidAccountForFee/i.test(text)) return 'Not enough SOL in your wallet for this payment and its fee.'
   return 'The test run failed, so nothing was sent.'
 }
 

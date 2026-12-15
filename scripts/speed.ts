@@ -8,7 +8,7 @@ const want = Number(process.argv[2] ?? 12)
 const limit = Number(process.argv[3] ?? 90)
 const MINTS = {
   PYUSD: '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo',
-  EURC: 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzkKcFu7uBEDKtr',
+  EURC: 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr',
   USDG: '2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH',
 }
 const ws = new WebSocket(env.HELIUS_RPC_URL!.replace('https', 'wss'))

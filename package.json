@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "samples": "node --env-file-if-exists=.env scripts/samples.ts",
     "keys": "node scripts/keys.ts",
-    "speed": "node --env-file-if-exists=.env scripts/speed.ts"
+    "speed": "node --env-file-if-exists=.env scripts/speed.ts",
+    "coins": "node --env-file-if-exists=.env scripts/coins.ts"
   },
   "dependencies": {
     "@solana/web3.js": "^1.99.0"

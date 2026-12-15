@@ -1,19 +1,11 @@
 // before you pay: paste an address, get one clear answer, pay from here
 import { $, ADDR, api, called, faces, groups, keep, names, setName, twins, view } from './ui.js'
 import { day, esc, num, parse, short, sol } from './format.js'
+import { COINS } from './coins.js'
 import * as W from './wallet.js'
 
 // a real public wallet that got hit on 19 oct 2026, so anyone can try it
 const SAMPLE = { me: '5RZgGbVz7mg38AyRJSrJLPZxm2hqQiaVVrCddVFWwPCV', real: 'CT6H5VCxS1wmdjDJYFG4a4fsNMPeLFwKgUXZP2KZBosi', fake: 'CT6HWiSvPX5AZgW7z83ghJK4m3ium3z8ia8mx9BbBosi' }
-
-const COINS = {
-  USDC: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-  USDT: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
-  SOL: 'SOL',
-  PYUSD: '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo',
-  USDG: '2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH',
-  EURC: 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzkKcFu7uBEDKtr',
-}
 
 let me = null // whose history we compare with
 let sample = false
@@ -41,7 +33,8 @@ export function showBefore(go) {
       <div id="result" class="result"></div>
     </div>
     <aside class="card black spot" id="spot">
-      <p class="muted">A real wallet, 19 Oct 2026. Which one is the scammer?</p>
+      <span class="face perch" data-face="curious"></span>
+      <p class="ask-q">Which one is the scammer?</p>
       <button class="row" type="button"><code>${short(SAMPLE.real)}</code></button>
       <button class="row" type="button"><code>${short(SAMPLE.fake)}</code></button>
       <div id="spotOut"></div>
@@ -77,12 +70,14 @@ export function showBefore(go) {
 
 function reveal(btn, i) {
   $('spot').querySelectorAll('.row').forEach((r, k) => (r.disabled = true, r.classList.add(k ? 'is-fake' : 'is-real')))
+  $('spot').querySelector('.face').dataset.face = 'careful'
+  faces($('spot'))
   $('spotOut').innerHTML = `<p class="spot-say">${i ? 'Right, the second one.' : 'That was the real one.'} Your wallet shows them the same.</p>${twins(SAMPLE.real, SAMPLE.fake)}<p class="muted small" id="spotTime"></p>`
   fetch('/data/samples.json').then((r) => r.json()).then((d) => {
     const t = d.items.find((x) => x.api === 'case:lookalike-19-oct')?.data.transfers
-    const paid = t?.find((x) => x.direction === 'out' && x.to === SAMPLE.real)
-    const fake = t?.find((x) => x.direction === 'in' && x.from === SAMPLE.fake && x.time >= paid.time)
-    if (paid && fake && $('spotTime')) $('spotTime').textContent = `The fake showed up ${fake.time - paid.time} seconds after a ${num(paid.amount)} ${paid.symbol} payment.`
+    const fake = t?.find((x) => x.direction === 'in' && x.from === SAMPLE.fake)
+    const paid = t?.findLast((x) => x.direction === 'out' && x.to === SAMPLE.real && x.time <= fake.time)
+    if (paid && fake && $('spotTime')) $('spotTime').textContent = `A real wallet, 19 Oct 2026. The fake showed up ${fake.time - paid.time} seconds after a ${num(paid.amount)} ${paid.symbol} payment.`
   }).catch(() => {})
 }
 
@@ -94,7 +89,7 @@ function drawMine(open = false) {
     $('mineX').onclick = () => drawMine(true)
     return
   }
-  el.innerHTML = `<label class="mine-in"><input id="mineIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="My own address, to compare with who I paid" aria-label="My own address"></label><button class="pill soft" type="button" id="mineGo">Connect</button>`
+  el.innerHTML = `<label class="mine-in"><input id="mineIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="My own address" aria-label="My own address"></label><button class="pill soft" type="button" id="mineGo">Connect</button>`
   $('mineIn').addEventListener('change', (e) => {
     const p = parse(e.target.value)
     if (p?.kind !== 'wallet') return
@@ -205,7 +200,7 @@ async function exchanges() {
   const el = $('ex')
   const r = await api(`/api/accepts/${COINS[coin]}?symbol=${coin}`).catch(() => null)
   if (!r || asked !== coin || !el.isConnected) return
-  el.innerHTML = `<p class="muted small">Their address is on an exchange? ${coin} on Solana:</p><div class="exs">${r.exchanges.map((x) => `<div class="${x.answer}"><b>${esc(x.name)}</b><span>${SAY[x.answer]}</span></div>`).join('')}</div>`
+  el.innerHTML = `<p class="muted small">On an exchange? ${coin} on Solana:</p><div class="exs">${r.exchanges.map((x) => `<div class="${x.answer}"><b>${esc(x.name)}</b><span>${SAY[x.answer]}</span></div>`).join('')}</div>`
 }
 
 function payFlow(c) {
