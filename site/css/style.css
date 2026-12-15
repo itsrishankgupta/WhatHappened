@@ -166,6 +166,7 @@ h2 { font-size: clamp(24px, 2.3vw, 34px); letter-spacing: -0.035em; line-height:
 .sentence { font-size: clamp(28px, 3.2vw, 46px); line-height: 1.08; letter-spacing: -0.04em; font-weight: 800; margin: 18px 0 10px; text-wrap: balance; }
 .extra { color: var(--ink-2); max-width: 60ch; }
 .money { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.money.one { grid-template-columns: 1fr; }
 .money div { background: var(--soft); border-radius: 22px; padding: 14px 18px; min-width: 0; }
 .money span { display: block; font-size: 15px; color: var(--ink-2); }
 .money b { font-size: clamp(25px, 2.7vw, 40px); letter-spacing: -0.04em; font-weight: 800; white-space: nowrap; }

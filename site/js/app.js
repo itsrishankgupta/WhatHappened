@@ -123,6 +123,8 @@ async function showTx(sig, as) {
 function moneyBlock(s) {
   const m = s.money
   if (!m || (m.then == null && m.now == null)) return ''
+  // money you sent is gone, its price today is not your loss
+  if (s.kind === 'send') return `<div class="money one"><div><span>Worth then</span><b>${money(m.then ?? m.now)}</b></div></div>`
   const diff = m.then > 0 && m.now != null ? m.now - m.then : 0
   const pct = m.then > 0 ? Math.abs(diff / m.then) * 100 : 0
   const change = pct < 0.5 ? '' : `<i class="${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '+' : '-'}${money(Math.abs(diff))}</i>`
@@ -152,7 +154,7 @@ async function showWallet(addr) {
   const head = fakes
     ? ['careful', `<em class="bad">${fakes} ${fakes === 1 ? 'fake' : 'fakes'}</em> in this wallet's history. Never copy an address from it.`]
     : sum.careful
-      ? ['careful', `<em class="bad">${sum.careful} spam</em>. Ignore ${sum.careful === 1 ? 'it' : 'them'}. The rest is fine.`]
+      ? ['careful', `<em class="bad">${sum.careful} spam</em>. Ignore ${sum.careful === 1 ? 'it' : 'them'}. Nothing else needs you.`]
       : ['happy', 'Nothing here needs you.']
   document.title = `Wallet ${short(addr)}`
   view.innerHTML = `

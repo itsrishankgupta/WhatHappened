@@ -157,7 +157,7 @@ export function describe(f: Facts, look: Lookup): Story {
     story.kind = 'send'
     const to = f.sentTo.length === 1 ? ` to ${short(f.sentTo[0])}` : f.sentTo.length > 1 ? ` to ${f.sentTo.length} addresses` : ''
     story.sentence = `You sent ${join(outs.map(amount))}${to}.`
-    const main = outs[0]
+    const main = outs.reduce((a, b) => ((value(b).then ?? value(b).now ?? 0) > (value(a).then ?? value(a).now ?? 0) ? b : a))
     story.money = { label: `${symbol(main.mint)} you sent`, ...value(main) }
   } else if (ins.length) {
     const spam = ins.filter((c) => junk(c.mint))
