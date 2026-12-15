@@ -3,7 +3,7 @@ import { $, api, called, faces, keep, line, twins, view } from './ui.js'
 import { cur, day, esc, money, num, short, sol, when } from './format.js'
 import { CURRENCIES } from './money.js'
 import { showBefore } from './before.js'
-import { showAfter } from './after.js'
+import { resume, showAfter } from './after.js'
 import * as W from './wallet.js'
 
 // saved real results, so the sample still opens if the live api is down or has no key
@@ -319,3 +319,4 @@ function rentFlow(addr) {
 
 faces()
 route()
+resume()

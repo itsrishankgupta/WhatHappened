@@ -9,7 +9,7 @@ import { money, okCur } from '../site/js/money.js'
 import { buildRentBack } from './rent.ts'
 import { CgError } from './coingecko.ts'
 import { RpcError, type Env } from './rpc.ts'
-import { addWatch, dropWatch, heliusHooks, lastNote, onHelius, onTelegram, WatchError, type Hooks, type WatchEnv } from './watch.ts'
+import { addWatch, dropWatch, heliusHooks, lastNote, onHelius, onTelegram, watching, WatchError, type Hooks, type WatchEnv } from './watch.ts'
 
 type WorkerEnv = WatchEnv & { ASSETS?: { fetch: (r: Request) => Promise<Response> }; TELEGRAM_BOT_USERNAME?: string; HOOKS?: Hooks }
 type Ctx = { waitUntil(p: Promise<unknown>): void }
@@ -107,6 +107,7 @@ async function post(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
       }
       if (typeof b.wallet !== 'string' || !ADDR.test(b.wallet)) return json({ error: "That doesn't look like a Solana address." }, 400)
       const cur = okCur(b.cur)
+      if (b.again && (await watching(env, who)).includes(b.wallet)) return json({ on: true })
       await addWatch(env, hooksFor(env), who, b.wallet, { cur, push: { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } } })
       return json({ on: true })
     }

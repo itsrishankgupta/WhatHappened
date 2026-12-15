@@ -15,6 +15,13 @@ async function current() {
   return (await reg?.pushManager.getSubscription()) ?? null
 }
 
+// the browser remembers it's on. make sure the server does too
+export async function resume() {
+  const wallet = keep.get('messages')
+  const sub = wallet && (await current().catch(() => null))
+  if (sub) api('/api/messages', { sub: sub.toJSON(), wallet, cur: cur(), again: true }).catch(() => {})
+}
+
 export async function showAfter(go) {
   document.title = 'WhatHappened: a plain message when money moves'
   view.innerHTML = `
@@ -67,7 +74,6 @@ export async function showAfter(go) {
       act.innerHTML = `<p class="on-line">On for ${esc(short(on))}</p><button class="pill soft wide" type="button" id="off">Stop messages</button>`
       $('off').onclick = async () => {
         await api('/api/messages', { sub: sub.toJSON(), stop: true }).catch(() => {})
-        await sub.unsubscribe().catch(() => {})
         keep.set('messages', null)
         $('msgOut').innerHTML = ''
         draw()
@@ -90,6 +96,7 @@ export async function showAfter(go) {
       const btn = $('on')
       btn.disabled = true
       btn.textContent = 'Turning on…'
+      setTimeout(() => btn.isConnected && (btn.textContent = 'Still turning on, first time is slow…'), 5000)
       try {
         if ((await Notification.requestPermission()) !== 'granted') throw new Error('Your browser blocked messages. Allow them in its settings, then try again.')
         const reg = await navigator.serviceWorker.register('/sw.js')
