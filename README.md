@@ -8,7 +8,7 @@ WhatHappened does two things about that. Before you pay, you paste the address a
 
 Live: LIVE_URL
 
-Video (1 min 48 s): VIDEO_URL
+Video (1 min 48 s): https://youtu.be/f3ZFB0R1dZM
 
 ## Judges: 60 seconds
 
