@@ -170,7 +170,7 @@ async function noteFor(env: WatchEnv, sig: string, wallet: string, cur: string, 
     const older = h?.rows.filter((x) => x.time < (s.time ?? Infinity) - 1)
     const j = older && judge(older, s.to)
     if (j?.verdict === 'fake' && copies(j.real, s.to)) before = { verdict: 'fake', real: j.real }
-    else if (j?.verdict === 'paid') before = { verdict: 'paid', times: j.times }
+    else if (j?.verdict === 'paid') before = { verdict: 'paid', times: j.hits.length }
     else if (h?.complete) before = { verdict: 'first' }
   }
   return compose(s, { wallet, site: env.SITE_URL ?? '', cur, before })

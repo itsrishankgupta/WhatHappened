@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import worker from './worker.ts'
-import { deliver, memoryStore, onTelegram } from './watch.ts'
+import { deliver, memoryStore, onTelegram, type WatchEnv } from './watch.ts'
 import { liveHooks } from './live.ts'
 
 const PORT = Number(process.env.PORT ?? 8787)
@@ -36,7 +36,7 @@ const assets = {
 }
 
 const pick = (...names: string[]) => Object.fromEntries(names.map((n) => [n, process.env[n]]))
-const env = {
+const env: WatchEnv & { ASSETS: typeof assets } = {
   ...pick('HELIUS_RPC_URL', 'COINGECKO_API_KEY', 'COINGECKO_PLAN', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_BOT_USERNAME', 'TELEGRAM_SECRET', 'HELIUS_HOOK_SECRET', 'HELIUS_WEBHOOK_ID', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'),
   SITE_URL: process.env.SITE_URL ?? `http://localhost:${PORT}`,
   WATCH: memoryStore(),
