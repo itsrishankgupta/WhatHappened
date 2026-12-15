@@ -223,7 +223,7 @@ export async function lookalikesFromHistory(env: Env, wallet: string, stories: S
   if (!open.length) return
   // coingecko gives at most 30 days per call: the 29 days before the newest crumb
   const newest = Math.max(...open.map((s) => s.time!))
-  const transfers = await walletTransfers(env, wallet, newest - 29 * 86400, newest + 3600).catch(() => [])
+  const { rows: transfers } = await walletTransfers(env, wallet, newest - 29 * 86400, Math.min(newest + 3600, Math.floor(Date.now() / 1000)))
   const crumbs = new Set(open.map((s) => s.from!))
   const real = new Set<string>()
   for (const t of transfers) {

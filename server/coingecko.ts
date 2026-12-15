@@ -127,14 +127,17 @@ export async function priceNow(env: Env, coinIds: string[], cur: string): Promis
 export type Transfer = { time: number; direction: 'in' | 'out'; from: string; to: string; symbol: string | null; amount: number | null }
 
 // who the wallet really sent to or got from (coingecko onchain wallet transfers, max 30 days a call)
-export async function walletTransfers(env: Env, wallet: string, from: number, to: number): Promise<Transfer[]> {
+// complete = false when there were more than 300 in the window and we stopped
+export async function walletTransfers(env: Env, wallet: string, from: number, to: number, ttl = 3600): Promise<{ rows: Transfer[]; complete: boolean }> {
   const out: Transfer[] = []
+  let complete = true
   let cursor: string | null = null
   for (let page = 0; page < 3; page++) {
     type R = { data?: { attributes: Record<string, any> }[]; meta?: { next_cursor?: string | null } }
     const path: string =
       `/onchain/networks/solana/wallets/${wallet}/transfers?from=${from}&to=${to}&per_page=100` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '')
-    const r: R | null = await cg<R>(env, path, 3600).catch(() => null)
+    const r: R | null = await cg<R>(env, path, ttl).catch(() => null)
+    if (!r) complete = false
     for (const { attributes: a } of r?.data ?? []) {
       out.push({
         time: Math.round(Date.parse(a.block_timestamp) / 1000),
@@ -148,5 +151,5 @@ export async function walletTransfers(env: Env, wallet: string, from: number, to
     cursor = r?.meta?.next_cursor ?? null
     if (!cursor) break
   }
-  return out
+  return { rows: out, complete: complete && !cursor }
 }
