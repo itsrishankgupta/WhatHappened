@@ -15,6 +15,7 @@ type WorkerEnv = WatchEnv & { ASSETS?: { fetch: (r: Request) => Promise<Response
 type Ctx = { waitUntil(p: Promise<unknown>): void }
 
 const SIG = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/
+const SAMPLE = '5RZgGbVz7mg38AyRJSrJLPZxm2hqQiaVVrCddVFWwPCV'
 const ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 
 const json = (body: unknown, status = 200, maxAge = 0) =>
@@ -127,7 +128,10 @@ async function api(url: URL, env: WorkerEnv): Promise<Response> {
     if (kind === 'check' && id && ADDR.test(id)) {
       const wallet = url.searchParams.get('wallet') || undefined
       if (wallet && !ADDR.test(wallet)) return json({ error: 'Your wallet address looks wrong.' }, 400)
-      return json(await checkAddress(env, id, wallet))
+      const r = json(await checkAddress(env, id, wallet))
+      // the two sample buttons ask the same thing every time, let the cdn answer
+      if (wallet === SAMPLE) r.headers.set('cache-control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=86400')
+      return r
     }
     // the page asks for this as soon as it knows your wallet, so the first check is quick
     if (kind === 'warm' && id && ADDR.test(id)) return json({ payments: (await paidHistory(env, id)).rows.length })
@@ -151,7 +155,8 @@ async function api(url: URL, env: WorkerEnv): Promise<Response> {
     if (kind === 'rent' && id && ADDR.test(id) && !extra) {
       return json(await buildRentBack(env, id, cur))
     }
-    if (kind === 'health') return json({ ok: true, rpc: env.HELIUS_RPC_URL ? 'helius' : 'public', coingecko: !!env.COINGECKO_API_KEY })
+    // heard = last time the watcher called us
+    if (kind === 'health') return json({ ok: true, rpc: env.HELIUS_RPC_URL ? 'helius' : 'public', coingecko: !!env.COINGECKO_API_KEY, heard: (await env.WATCH?.get('heard').catch(() => null)) ?? null })
     return json({ error: "That doesn't look like a Solana transaction or wallet address." }, 400)
   } catch (e) {
     if (e instanceof NotFound) return json({ error: e.message }, 404)
@@ -180,7 +185,7 @@ export default {
     if (req.method === 'POST' && url.pathname === '/hook') {
       if (!env.HELIUS_HOOK_SECRET || req.headers.get('authorization') !== env.HELIUS_HOOK_SECRET) return new Response('no', { status: 401 })
       const body = await req.json().catch(() => null)
-      return later(ctx, onHelius(env, hooksFor(env), body))
+      return later(ctx, Promise.all([onHelius(env, hooksFor(env), body), env.WATCH?.put('heard', new Date().toISOString())]))
     }
     if (url.pathname === '/api/config') return json({ bot: env.TELEGRAM_BOT_USERNAME ?? null, push: env.WATCH && env.VAPID_PRIVATE_KEY ? env.VAPID_PUBLIC_KEY : null }, 200, 300)
     if (url.pathname.startsWith('/api/')) {

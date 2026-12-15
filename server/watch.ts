@@ -14,6 +14,8 @@ export type Store = {
   get(key: string): Promise<string | null>
   put(key: string, value: string): Promise<void>
   delete(key: string): Promise<void>
+  many?(keys: string[]): Promise<(string | null)[]>
+  once?(key: string, seconds: number): Promise<boolean> // true the first time only
 }
 // whoever listens to the chain for us: a websocket at home, a helius webhook when hosted
 export type Hooks = { add(addresses: string[]): Promise<void>; remove(addresses: string[]): Promise<void> }
@@ -214,9 +216,14 @@ export async function deliver(env: WatchEnv, hooks: Hooks, sig: string) {
   const balances = [...(tx.meta.preTokenBalances ?? []), ...(tx.meta.postTokenBalances ?? [])]
   for (const b of balances) if (b.owner) touched.add(b.owner)
   let sent = 0
-  for (const wallet of touched) {
-    const watchers = parse<string[]>(await env.WATCH.get(`wallet:${wallet}`), [])
+  const all = [...touched]
+  const store = env.WATCH
+  const lists = await (store.many ? store.many(all.map((a) => `wallet:${a}`)) : Promise.all(all.map((a) => store.get(`wallet:${a}`))))
+  for (const [i, wallet] of all.entries()) {
+    const watchers = parse<string[]>(lists[i], [])
     if (!watchers.length || !firstTime(`${sig}|${wallet}`)) continue
+    // two servers can get the same delivery, only one should speak
+    if (store.once && !(await store.once(`sent:${sig}:${wallet}`, 3600))) continue
     // a new token account opened? listen to that one too
     const known = parse<string[]>(await env.WATCH.get(`accounts:${wallet}`), [])
     const fresh = [...new Set(balances.filter((b) => b.owner === wallet).map((b) => keys[b.accountIndex].pubkey))].filter((a) => !known.includes(a))
@@ -268,7 +275,7 @@ export async function onTelegram(env: WatchEnv, hooks: Hooks, update: any) {
     } catch (e) {
       return say(env, chat, e instanceof WatchError ? e.message : "I couldn't read that wallet just now. Try again in a minute.")
     }
-    await say(env, chat, `<b>Done. I'm watching ${short(maybe)}.</b>\nNext time money moves, you'll hear it here in plain words. I can only read, never move your money.`)
+    await say(env, chat, `<b>Done. I'm watching ${short(maybe)}.</b>\nGive me a minute to start. After that, you'll hear it here in plain words each time money moves. I can only read, never move your money.`)
     const last = await lastNote(env, maybe, cur).catch(() => null)
     if (last) await say(env, chat, `Your last one would have looked like this:\n\n<b>${html(last.title)}</b>\n${html(last.body)}`, true)
     return

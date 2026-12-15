@@ -104,7 +104,7 @@ export async function showAfter(go) {
         const s = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unkey(c.push) }))
         await api('/api/messages', { sub: s.toJSON(), wallet: a, cur: cur() })
         keep.set('messages', a)
-        const text = 'Next time money moves, you get a message here.'
+        const text = 'Give it a minute to start. After that, you get a message here each time money moves.'
         out('go', "It's on.", text)
         api(`/api/last/${a}`).then((r) => r.last && $('msgOut')?.innerText.startsWith("It's on") && out('go', "It's on.", text, r.last)).catch(() => {})
       } catch (e) {

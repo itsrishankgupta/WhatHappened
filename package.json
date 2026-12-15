@@ -14,13 +14,15 @@
     "samples": "node --env-file-if-exists=.env scripts/samples.ts",
     "keys": "node scripts/keys.ts",
     "speed": "node --env-file-if-exists=.env scripts/speed.ts",
-    "coins": "node --env-file-if-exists=.env scripts/coins.ts"
+    "coins": "node --env-file-if-exists=.env scripts/coins.ts",
+    "build": "node scripts/build-vercel.mjs"
   },
   "dependencies": {
     "@solana/web3.js": "^1.99.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   }
 }
