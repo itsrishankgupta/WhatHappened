@@ -3,12 +3,14 @@ import type { Change, Facts, FailReason } from './facts.ts'
 import type { Price, TokenInfo } from './coingecko.ts'
 import { USDC, USDT, WSOL } from './programs.ts'
 import { impostorOf } from './impostor.ts'
+import { money, num } from '../site/js/money.js'
 
 export type Lookup = {
+  cur?: string
   info(mint: string): TokenInfo | undefined
   meta(mint: string): { name?: string; symbol?: string } | undefined
   then(mint: string, t: number): Price | undefined
-  now(mint: string): number | undefined // rupees for one whole token
+  now(mint: string): number | undefined // in the person's own currency, for one whole token
   reclaimable(account: string): number | undefined // lamports that can come back today
 }
 
@@ -26,7 +28,7 @@ export type Story = {
   tag: Tag
   tagText: string
   tagWhy: string
-  fee: { sol: number; inr: number | null } | null
+  fee: { sol: number; value: number | null } | null
   app: string | null
   from: string | null
   to: string | null
@@ -38,25 +40,6 @@ const LAMPORTS = 1e9
 const DUST_LAMPORTS = 10_000n
 
 export const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
-
-export function fmtNum(n: number): string {
-  const a = Math.abs(n)
-  if (a === 0) return '0'
-  if (a >= 1000) return Math.round(a).toLocaleString('en-IN')
-  if (a >= 1) return Number(a.toFixed(a >= 100 ? 1 : 2)).toLocaleString('en-IN', { maximumFractionDigits: 2 })
-  // small numbers: 3 significant digits, never 1e-9 style
-  return new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 3 }).format(a)
-}
-
-export function fmtInr(n: number | null): string {
-  if (n == null) return 'no price'
-  const a = Math.abs(n)
-  if (a > 0 && a < 0.01) return 'less than ₹0.01'
-  const digits = a < 10 ? 2 : 0
-  return '₹' + a.toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
-}
-
-const sol = (lamports: number | bigint) => fmtNum(Number(lamports) / LAMPORTS)
 
 const FAIL: Record<FailReason, string> = {
   slippage: 'the price moved more than you allowed',
@@ -75,6 +58,8 @@ function appLabel(app: string | undefined): string | null {
 }
 
 export function describe(f: Facts, look: Lookup): Story {
+  const fmtNum = (n: number) => num(n, look.cur)
+  const sol = (lamports: number | bigint) => fmtNum(Number(lamports) / LAMPORTS)
   const rawSymbol = (mint: string) => (look.info(mint)?.symbol ?? look.meta(mint)?.symbol ?? '').trim()
   const fakeOf = (mint: string) => (mint === WSOL ? null : impostorOf(mint, rawSymbol(mint), !!look.info(mint)?.coinId))
   const symbol = (mint: string) => {
@@ -106,7 +91,7 @@ export function describe(f: Facts, look: Lookup): Story {
     const units = Math.abs(Number(c.raw)) / 10 ** c.decimals
     const t = f.time != null ? look.then(c.mint, f.time) : undefined
     const n = look.now(c.mint)
-    return { then: t ? units * t.inr : null, now: n != null ? units * n : null, how: t?.how ?? null }
+    return { then: t ? units * t.v : null, now: n != null ? units * n : null, how: t?.how ?? null }
   }
 
   const assets: Change[] = []
@@ -122,9 +107,9 @@ export function describe(f: Facts, look: Lookup): Story {
   const app = f.apps[0]
   const named = appLabel(app)
   const from = f.receivedFrom[0] ?? null
-  const solThen = f.time != null ? look.then(WSOL, f.time)?.inr ?? null : null
+  const solThen = f.time != null ? look.then(WSOL, f.time)?.v ?? null : null
   const feeLamports = f.fee + f.tips
-  const fee = feeLamports > 0 ? { sol: feeLamports / LAMPORTS, inr: solThen != null ? (feeLamports / LAMPORTS) * solThen : null } : null
+  const fee = feeLamports > 0 ? { sol: feeLamports / LAMPORTS, value: solThen != null ? (feeLamports / LAMPORTS) * solThen : null } : null
 
   const story: Story = {
     sig: f.sig,
@@ -277,9 +262,9 @@ export function describe(f: Facts, look: Lookup): Story {
 
   for (const o of f.opened) story.backNow += look.reclaimable(o.account) ?? 0
   if (story.backNow > 0 && story.tag !== 'careful') {
-    const inr = look.now(WSOL)
+    const price = look.now(WSOL)
     story.tag = 'back'
-    story.tagText = `Money you can get back: ${inr != null ? fmtInr((story.backNow / LAMPORTS) * inr) : `${sol(story.backNow)} SOL`}`
+    story.tagText = `Money you can get back: ${price != null ? money((story.backNow / LAMPORTS) * price, look.cur) : `${sol(story.backNow)} SOL`}`
     story.tagWhy = 'That account still holds rent you can take back.'
   }
   return story

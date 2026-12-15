@@ -4,7 +4,7 @@
 import { ComputeBudgetProgram, PublicKey, Transaction, TransactionInstruction } from '@solana/web3.js'
 import { rpc, type Env } from './rpc.ts'
 import { TOKEN_2022, TOKEN_PROGRAM } from './programs.ts'
-import { inrNow, tokenInfo } from './coingecko.ts'
+import { priceNow, tokenInfo } from './coingecko.ts'
 
 const CLOSE = 9
 const BURN_CHECKED = 15
@@ -22,7 +22,7 @@ export type RentAccount = {
   program: string
   action: 'close' | 'excess' | 'burn'
   back: number // lamports
-  burn?: { raw: string; decimals: number; inr: number }
+  burn?: { raw: string; decimals: number; inr: number; value?: number | null }
   symbol?: string | null
 }
 
@@ -34,7 +34,7 @@ async function pricesFor(env: Env, mints: string[]): Promise<Prices> {
   if (!mints.length) return out
   const infos = await tokenInfo(env, mints).catch(() => new Map())
   const ids = [...infos.values()].map((i) => i.coinId).filter((x): x is string => !!x)
-  const now = await inrNow(env, ids).catch(() => new Map<string, number>())
+  const now = await priceNow(env, ids, 'inr').catch(() => new Map<string, number>())
   const fx = now.get('usd-coin')
   for (const [mint, i] of infos) {
     if (i.coinId && now.has(i.coinId)) out.set(mint, now.get(i.coinId)!)
@@ -167,7 +167,7 @@ async function simulate(env: Env, b64: string, owner: string) {
 }
 
 // builds the transactions (unsigned) and checks each one on a simulation first
-export async function buildRentBack(env: Env, owner: string) {
+export async function buildRentBack(env: Env, owner: string, cur = 'usd') {
   const scan = await scanRent(env, owner)
   const names = await tokenInfo(env, scan.accounts.slice(0, 60).map((a) => a.mint)).catch(() => new Map())
   for (const a of scan.accounts) a.symbol = names.get(a.mint)?.symbol ?? null
@@ -222,10 +222,16 @@ export async function buildRentBack(env: Env, owner: string) {
     })
     break
   }
-  const solInr = (await inrNow(env, ['solana']).catch(() => new Map<string, number>())).get('solana') ?? null
+  const none = () => new Map<string, number>()
+  const now = await priceNow(env, ['solana'], cur).catch(none)
+  const inr = cur === 'inr' ? now : await priceNow(env, ['solana'], 'inr').catch(none)
+  const solPrice = now.get('solana') ?? null
+  const perInr = solPrice != null && inr.get('solana') ? solPrice / inr.get('solana')! : null
+  for (const t of txs) for (const a of t.accounts) if (a.burn) a.burn.value = perInr != null ? a.burn.inr * perInr : null
   return {
     owner,
-    solInr,
+    cur,
+    solPrice,
     balanceBefore: before.value,
     fee: txs[0]?.fee ?? FEE,
     totalBack: scan.back,

@@ -24,7 +24,7 @@ function look(opts: { symbols?: Record<string, string>; unlisted?: Record<string
           ? { mint: m, name: opts.unlisted[m], symbol: opts.unlisted[m], decimals: null, coinId: null, reserveUsd: 0, priceUsd: null }
           : undefined,
     meta: () => undefined,
-    then: (m) => (PRICES[m] ? { inr: PRICES[m], how: 'hour', at: 0 } : undefined),
+    then: (m) => (PRICES[m] ? { v: PRICES[m], how: 'hour', at: 0 } : undefined),
     now: (m) => PRICES[m],
     reclaimable: (a) => opts.reclaim?.[a],
   }

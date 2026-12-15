@@ -1,4 +1,4 @@
-// coingecko: token names, liquidity and prices in rupees, then and now
+// coingecko: token names, liquidity, prices then and now, and who a wallet paid
 import type { Env } from './rpc.ts'
 import { WSOL } from './programs.ts'
 
@@ -66,12 +66,12 @@ export async function tokenInfo(env: Env, mints: string[]): Promise<Map<string, 
   return out
 }
 
-export type Price = { inr: number; how: 'hour' | 'minute'; at: number } // at = unix seconds of the price used
+export type Price = { v: number; how: 'hour' | 'minute'; at: number } // at = unix seconds of the price used
 
 type Series = [number, number][]
 
 // one call per coin for all the times we need (hourly points, 5 minute if it's the last day)
-export async function coinInrAt(env: Env, coinId: string, times: number[]): Promise<Map<number, Price>> {
+export async function coinPriceAt(env: Env, coinId: string, times: number[], cur: string): Promise<Map<number, Price>> {
   const out = new Map<number, Price>()
   if (!times.length) return out
   const sorted = [...new Set(times)].sort((a, b) => a - b)
@@ -87,19 +87,19 @@ export async function coinInrAt(env: Env, coinId: string, times: number[]): Prom
     const to = Math.ceil((w[w.length - 1] + 3 * 3600) / 3600) * 3600
     const r = await cg<{ prices: Series }>(
       env,
-      `/coins/${coinId}/market_chart/range?vs_currency=inr&from=${from}&to=${Math.min(to, Math.floor(Date.now() / 1000))}`,
+      `/coins/${coinId}/market_chart/range?vs_currency=${cur}&from=${from}&to=${Math.min(to, Math.floor(Date.now() / 1000))}`,
       to > Date.now() / 1000 - 86400 ? 300 : 86400,
     ).catch(() => ({ prices: [] as Series }))
     for (const t of w) {
       let best: [number, number] | null = null
       for (const p of r.prices) if (!best || Math.abs(p[0] / 1000 - t) < Math.abs(best[0] / 1000 - t)) best = p
-      if (best && Math.abs(best[0] / 1000 - t) <= 2 * 3600) out.set(t, { inr: best[1], how: 'hour', at: Math.round(best[0] / 1000) })
+      if (best && Math.abs(best[0] / 1000 - t) <= 2 * 3600) out.set(t, { v: best[1], how: 'hour', at: Math.round(best[0] / 1000) })
     }
   }
   return out
 }
 
-// small tokens: the token's main pool, the minute it happened (usd), turned into rupees
+// small tokens: the token's main pool, the minute it happened, in usd
 export async function poolUsdAt(env: Env, mint: string, t: number): Promise<{ usd: number; at: number } | null> {
   type R = { data?: { attributes?: { ohlcv_list?: number[][] } } }
   const r = await cg<R>(
@@ -114,12 +114,12 @@ export async function poolUsdAt(env: Env, mint: string, t: number): Promise<{ us
   return { usd: c[4], at: c[0] }
 }
 
-export async function inrNow(env: Env, coinIds: string[]): Promise<Map<string, number>> {
+export async function priceNow(env: Env, coinIds: string[], cur: string): Promise<Map<string, number>> {
   const ids = [...new Set([...coinIds, 'usd-coin'])].sort()
   const out = new Map<string, number>()
   for (let i = 0; i < ids.length; i += 100) {
-    const r = await cg<Record<string, { inr?: number }>>(env, `/simple/price?ids=${ids.slice(i, i + 100).join(',')}&vs_currencies=inr`, 120).catch(() => ({}))
-    for (const [id, v] of Object.entries(r)) if (v.inr != null) out.set(id, v.inr)
+    const r = await cg<Record<string, Record<string, number>>>(env, `/simple/price?ids=${ids.slice(i, i + 100).join(',')}&vs_currencies=${cur}`, 120).catch(() => ({}))
+    for (const [id, v] of Object.entries(r)) if (v[cur] != null) out.set(id, v[cur])
   }
   return out
 }
