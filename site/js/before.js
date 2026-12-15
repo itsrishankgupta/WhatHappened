@@ -82,8 +82,10 @@ function reveal(btn, i) {
 }
 
 // whose past payments to compare with
+let warmed = null
 function drawMine(open = false) {
   const el = $('mine')
+  if (me && me !== warmed) api(`/api/warm/${(warmed = me)}`).catch(() => (warmed = null))
   if (me && !open) {
     el.innerHTML = `<span class="chip on">${sample ? 'Sample wallet' : 'My wallet'} ${esc(short(me))}<button type="button" aria-label="Change" id="mineX">Change</button></span>`
     $('mineX').onclick = () => drawMine(true)
@@ -235,7 +237,10 @@ function connect(el) {
   }
   const use = async (w) => {
     const account = await W.connect(w).catch(() => null)
-    if (account) wallet = { w, account }
+    if (account) {
+      wallet = { w, account }
+      W.onAccount(w, (a) => wallet?.w === w && (wallet.account = a))
+    }
     return account ? wallet : null
   }
   if (wallet) return Promise.resolve(wallet)
@@ -259,6 +264,12 @@ async function pay(c) {
   const got = await connect(act)
   if (!got) return W.wallets().length ? again('You cancelled in your wallet. Nothing was sent.') : undefined
   const from = got.account.address
+  if (from === c.to) {
+    // paying yourself: their wallet is open on the account they want to pay
+    W.disconnect(got.w)
+    wallet = null
+    return again('Your wallet is open on this same account. Switch to your other account, then try again.')
+  }
   if (from !== me) {
     // different wallet than the one we compared with: check again with the right history first
     setMe(from)

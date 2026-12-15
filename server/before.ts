@@ -41,8 +41,10 @@ export async function recentPaid(env: Env, wallet: string, n = 12): Promise<Paid
 const minute = () => Math.floor(Date.now() / 60_000) * 60
 
 export async function paidHistory(env: Env, wallet: string) {
+  // only the newest window moves, the older ones stay put for an hour so they come from cache
   const now = minute()
-  const spans = Array.from({ length: WINDOWS }, (_, i) => ({ from: now - (i + 1) * WINDOW, to: now - i * WINDOW }))
+  const top = Math.floor(now / 3600) * 3600
+  const spans = Array.from({ length: WINDOWS }, (_, i) => ({ from: top - (i + 1) * WINDOW, to: i ? top - i * WINDOW : now }))
   const [recent, ...parts] = await Promise.all([recentPaid(env, wallet), ...spans.map((s, i) => walletTransfers(env, wallet, s.from, s.to, i ? 3600 : 60))])
   const rows: Paid[] = parts.flatMap((p) => p.rows.filter((t) => t.direction === 'out' && t.to && t.to !== wallet)).map((t) => ({ to: t.to, time: t.time, amount: t.amount, symbol: t.symbol }))
   for (const r of recent) if (!rows.some((x) => x.to === r.to && Math.abs(x.time - r.time) < 5)) rows.push(r)

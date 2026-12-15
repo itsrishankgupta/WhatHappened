@@ -34,6 +34,11 @@ export async function connect(w) {
   return (r?.accounts ?? w.accounts ?? [])[0] ?? null
 }
 
+// the person switched account in their wallet
+export const onAccount = (w, fn) => w.features['standard:events']?.on('change', (e) => e.accounts?.[0] && fn(e.accounts[0]))
+
+export const disconnect = (w) => w.features['standard:disconnect']?.disconnect().catch(() => {})
+
 export async function signAndSend(w, account, base64) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
   const [res] = await w.features['solana:signAndSendTransaction'].signAndSendTransaction({

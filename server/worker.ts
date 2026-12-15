@@ -1,7 +1,7 @@
 // http layer. same code runs on a worker or behind server/dev.ts
 import { explainTx, explainWallet, NotFound } from './explain.ts'
 import { short } from './describe.ts'
-import { checkAddress } from './before.ts'
+import { checkAddress, paidHistory } from './before.ts'
 import { accepts } from './accepts.ts'
 import { buildPayment, PayError, payStatus } from './pay.ts'
 import { b64u, okSub } from './push.ts'
@@ -108,7 +108,7 @@ async function post(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
       if (typeof b.wallet !== 'string' || !ADDR.test(b.wallet)) return json({ error: "That doesn't look like a Solana address." }, 400)
       const cur = okCur(b.cur)
       await addWatch(env, hooksFor(env), who, b.wallet, { cur, push: { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } } })
-      return json({ on: true, last: await lastNote(env, b.wallet, cur).catch(() => null) })
+      return json({ on: true })
     }
     return json({ error: 'not found' }, 404)
   } catch (e) {
@@ -119,7 +119,7 @@ async function post(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
   }
 }
 
-async function api(url: URL, env: Env): Promise<Response> {
+async function api(url: URL, env: WorkerEnv): Promise<Response> {
   const [, , kind, id, extra] = url.pathname.split('/')
   const cur = okCur(url.searchParams.get('cur'))
   try {
@@ -128,6 +128,9 @@ async function api(url: URL, env: Env): Promise<Response> {
       if (wallet && !ADDR.test(wallet)) return json({ error: 'Your wallet address looks wrong.' }, 400)
       return json(await checkAddress(env, id, wallet))
     }
+    // the page asks for this as soon as it knows your wallet, so the first check is quick
+    if (kind === 'warm' && id && ADDR.test(id)) return json({ payments: (await paidHistory(env, id)).rows.length })
+    if (kind === 'last' && id && ADDR.test(id)) return json({ last: await lastNote(env, id, cur) })
     if (kind === 'accepts' && id && (id === 'SOL' || ADDR.test(id))) {
       const symbol = (url.searchParams.get('symbol') ?? '').replace(/[^A-Za-z0-9$]/g, '').slice(0, 12)
       return json({ exchanges: await accepts(id, symbol) }, 200, 600)

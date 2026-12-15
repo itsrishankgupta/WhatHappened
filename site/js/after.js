@@ -95,9 +95,11 @@ export async function showAfter(go) {
         const reg = await navigator.serviceWorker.register('/sw.js')
         await navigator.serviceWorker.ready
         const s = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unkey(c.push) }))
-        const r = await api('/api/messages', { sub: s.toJSON(), wallet: a, cur: cur() })
+        await api('/api/messages', { sub: s.toJSON(), wallet: a, cur: cur() })
         keep.set('messages', a)
-        out('go', "It's on.", 'Next time money moves, you get a message here.', r.last)
+        const text = 'Next time money moves, you get a message here.'
+        out('go', "It's on.", text)
+        api(`/api/last/${a}`).then((r) => r.last && $('msgOut')?.innerText.startsWith("It's on") && out('go', "It's on.", text, r.last)).catch(() => {})
       } catch (e) {
         out('stop', "Couldn't turn it on.", e.message)
       }
