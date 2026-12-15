@@ -170,7 +170,7 @@ async function send(env: WatchEnv, hooks: Hooks, who: string, p: Person, note: N
   }
 }
 
-async function noteFor(env: WatchEnv, sig: string, wallet: string, cur: string, tx = undefined as Awaited<ReturnType<typeof getTx>> | undefined): Promise<Note | null> {
+export async function noteFor(env: WatchEnv, sig: string, wallet: string, cur: string, tx = undefined as Awaited<ReturnType<typeof getTx>> | undefined): Promise<Note | null> {
   const r = await explainTx(env, sig, { as: wallet, cur, tx: tx ?? undefined })
   const s = r.story
   let before: PaidBefore = null

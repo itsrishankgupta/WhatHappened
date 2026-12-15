@@ -3,6 +3,7 @@
 import { writeFile } from 'node:fs/promises'
 import { explainTx, explainWallet } from '../server/explain.ts'
 import { walletTransfers } from '../server/coingecko.ts'
+import { noteFor } from '../server/watch.ts'
 
 const env = { HELIUS_RPC_URL: process.env.HELIUS_RPC_URL, COINGECKO_API_KEY: process.env.COINGECKO_API_KEY }
 const WALLET = '5RZgGbVz7mg38AyRJSrJLPZxm2hqQiaVVrCddVFWwPCV'
@@ -29,6 +30,21 @@ const story = transfers.filter((t) => t.from.startsWith('CT6H') || t.to.startsWi
 items.push({ api: 'case:lookalike-19-oct', data: { wallet: WALLET, real: 'CT6H5VCxS1wmdjDJYFG4a4fsNMPeLFwKgUXZP2KZBosi', transfers: story } })
 console.log('case ok', story.length, 'transfers')
 
-const out = { savedAt: new Date().toISOString(), note: 'Real mainnet data, saved by scripts/samples.ts. Sample wallets are public and not linked to the author.', items }
+// what our messages would have said about four real payments
+const PAYMENTS: [string, string][] = [
+  ['5kBhteJFZTezxmUTRKCddrkP7k25WgseHBpUZnJ8NoSAQUKiShBQpfxZRBeynH3Mh5BFuVUykcbqqTRuTFTpu6GR', WALLET],
+  [TXS[1][0], WALLET],
+  ['2yZ789PDv7ePhKBP1yyAE7hUgdTbKx9h6ReC8oTAyjo5scp2fEueckjUeEhnWiyGM4Ect9gVDsK9BnoQxDw6SoEX', WALLET],
+  [TXS[2][0], (items[2].data as { wallet: string }).wallet],
+]
+const messages = []
+for (const [sig, who] of PAYMENTS) {
+  const n = await noteFor(env, sig, who, 'usd')
+  if (!n) throw new Error('no message for ' + sig)
+  messages.push(n)
+  console.log('message:', n.title, '/', n.body)
+}
+
+const out = { savedAt: new Date().toISOString(), note: 'Real mainnet data, saved by scripts/samples.ts. Sample wallets are public and not linked to the author.', items, messages }
 await writeFile(new URL('../site/data/samples.json', import.meta.url), JSON.stringify(out, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)))
 console.log('saved site/data/samples.json')
