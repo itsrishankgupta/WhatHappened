@@ -1,34 +1,32 @@
+import { curForLocale, money as money0, num as num0, okCur } from './money.js'
+
 export const short = (a) => (a ? `${a.slice(0, 4)}…${a.slice(-4)}` : '')
 
 const esc0 = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => esc0[c])
 
-export function inr(n) {
-  if (n == null) return 'no price'
-  const a = Math.abs(n)
-  if (a > 0 && a < 0.01) return 'less than ₹0.01'
-  const d = a < 10 ? 2 : 0
-  return '₹' + a.toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d })
+// your currency: what you picked, else what your phone says
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const stored = (k) => {
+  try {
+    return localStorage.getItem(k)
+  } catch {
+    return null
+  }
 }
-
-export function num(n) {
-  const a = Math.abs(n)
-  if (a === 0) return '0'
-  if (a >= 1000) return Math.round(a).toLocaleString('en-IN')
-  if (a >= 1) return a.toLocaleString('en-IN', { maximumFractionDigits: a >= 100 ? 1 : 2 })
-  return new Intl.NumberFormat('en-IN', { maximumSignificantDigits: 3 }).format(a)
-}
-
+const lang = typeof navigator === 'undefined' ? 'en' : navigator.language
+export const cur = () => (stored('cur') ? okCur(stored('cur')) : curForLocale(lang, zone))
+export const money = (n) => money0(n, cur())
+export const num = (n) => num0(n, cur())
 export const sol = (lamports) => num(lamports / 1e9)
 
-const IST = { timeZone: 'Asia/Kolkata' }
 export function when(t) {
   if (!t) return ''
-  return new Intl.DateTimeFormat('en-IN', { ...IST, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(t * 1000) + ' IST'
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).format(t * 1000)
 }
 export function day(t) {
   if (!t) return ''
-  return new Intl.DateTimeFormat('en-IN', { ...IST, day: 'numeric', month: 'short', year: 'numeric' }).format(t * 1000)
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(t * 1000)
 }
 
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'

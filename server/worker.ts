@@ -68,7 +68,7 @@ async function page(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
   }
   if (title) {
     html = html
-      .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)} - WhatHappened</title>`)
+      .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)}</title>`)
       .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(title)}`)
   }
   if (desc) {
