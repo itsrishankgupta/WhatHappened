@@ -1,11 +1,12 @@
 // add a wallet once, get a plain message each time money moves. telegram or browser. read-only
+import { PublicKey } from '@solana/web3.js'
 import { explainTx, looksLike } from './explain.ts'
 import { short, type Story } from './describe.ts'
 import { extractFacts } from './facts.ts'
 import { copies, judge, paidHistory, recentPaid } from './before.ts'
 import { getSignatures, getTx, rpc, type Env } from './rpc.ts'
 import { sendPush, type PushEnv, type PushSub } from './push.ts'
-import { TOKEN_2022, TOKEN_PROGRAM } from './programs.ts'
+import { TOKEN_2022, TOKEN_PROGRAM, USDC, USDT } from './programs.ts'
 import { curForLocale, money, okCur } from '../site/js/money.js'
 
 export type Store = {
@@ -30,6 +31,7 @@ type Person = { cur: string; wallets: string[]; push?: PushSub }
 export type Note = { title: string; body: string; url: string; tone: 'fine' | 'careful'; quiet: boolean }
 
 const ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+const DOLLARS = new Set([USDC, USDT, '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo', '2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH', 'HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzkKcFu7uBEDKtr'])
 const MAX_WALLETS = 3
 const MAX_ACCOUNTS = 150
 
@@ -92,13 +94,24 @@ export function compose(s: Story, ctx: { wallet: string; site: string; cur: stri
   return null // crumbs from strangers, app plumbing
 }
 
+// dollar coins first, then whatever the wallet holds, then the empty ones
 async function tokenAccounts(env: Env, owner: string): Promise<string[]> {
+  type Row = { pubkey: string; account: { data: [string, string] } }
   const lists = await Promise.all(
     [TOKEN_PROGRAM, TOKEN_2022].map((programId) =>
-      rpc<{ value: { pubkey: string }[] }>(env, 'getTokenAccountsByOwner', [owner, { programId }, { encoding: 'base64', dataSlice: { offset: 0, length: 0 }, commitment: 'confirmed' }]).catch(() => ({ value: [] })),
+      rpc<{ value: Row[] }>(env, 'getTokenAccountsByOwner', [owner, { programId }, { encoding: 'base64', dataSlice: { offset: 0, length: 72 }, commitment: 'confirmed' }]).catch(() => ({ value: [] as Row[] })),
     ),
   )
-  return lists.flatMap((l) => l.value.map((v) => v.pubkey)).slice(0, MAX_ACCOUNTS)
+  const rank = (r: Row) => {
+    const d = Buffer.from(r.account.data[0], 'base64')
+    if (DOLLARS.has(new PublicKey(d.subarray(0, 32)).toBase58())) return 0
+    return d.readBigUInt64LE(64) > 0n ? 1 : 2
+  }
+  return lists
+    .flatMap((l) => l.value.map((v) => ({ key: v.pubkey, rank: rank(v) })))
+    .sort((x, y) => x.rank - y.rank)
+    .map((x) => x.key)
+    .slice(0, MAX_ACCOUNTS)
 }
 
 export class WatchError extends Error {}

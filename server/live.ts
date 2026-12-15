@@ -8,6 +8,7 @@ export function liveHooks(env: Env, onSig: (sig: string) => void): Hooks {
   const asked = new Map<number, string>()
   let ws: WebSocket | null = null
   let id = 0
+  let full = false
   let ping: ReturnType<typeof setInterval> | undefined
 
   const ask = (address: string) => {
@@ -25,7 +26,12 @@ export function liveHooks(env: Env, onSig: (sig: string) => void): Hooks {
       const d = JSON.parse(String(m.data))
       if (d.id && asked.has(d.id)) {
         if (typeof d.result === 'number') subOf.set(asked.get(d.id)!, d.result)
-        else console.error('live', d.error?.message)
+        else {
+          // helius caps how many we can hold on one connection. the wallet itself always goes first
+          want.delete(asked.get(d.id)!)
+          if (!full) console.error(`live: listening to ${subOf.size} accounts, no room for more (${d.error?.message})`)
+          full = true
+        }
         asked.delete(d.id)
       }
       const sig = d.params?.result?.value?.signature

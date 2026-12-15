@@ -13,7 +13,7 @@ const ataOf = (owner: PublicKey, mint: PublicKey, program: PublicKey) => PublicK
 
 // "12.5" -> 12500000n, no floats near money
 export function toRaw(amount: string, decimals: number): bigint {
-  const m = amount.trim().match(/^(\d{1,15})(?:\.(\d*))?$/)
+  const m = amount.trim().match(/^(\d{1,18})(?:\.(\d*))?$/)
   if (!m) throw new PayError('Type an amount like 20 or 12.5.')
   const frac = m[2] ?? ''
   if (frac.length > decimals && /[1-9]/.test(frac.slice(decimals))) throw new PayError(`This coin has only ${decimals} decimals.`)
