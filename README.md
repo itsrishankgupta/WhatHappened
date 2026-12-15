@@ -1,14 +1,16 @@
 # WhatHappened
 
+## Website: [whathappenedpay.vercel.app](https://whathappenedpay.vercel.app)
+
+## Demo video (1 min 48 s): [youtu.be/f3ZFB0R1dZM](https://youtu.be/f3ZFB0R1dZM)
+
+[![Watch the WhatHappened demo on YouTube](docs/video.png)](https://youtu.be/f3ZFB0R1dZM)
+
 Check before you pay. Know what happened after.
 
 On 19 Oct 2026 a Solana wallet sent 1,902 USDC to `CT6H…Bosi`. 65 seconds later a second `CT6H…Bosi` showed up in its history. Same first four letters, same last four, different person. Wallets show both the same way. Copy the wrong one next time and the money is gone.
 
 WhatHappened does two things about that. Before you pay, you paste the address and get a yes or a stop. After you pay, you get one plain message that says what happened.
-
-Live: https://whathappenedpay.vercel.app
-
-Video (1 min 48 s): https://youtu.be/f3ZFB0R1dZM
 
 ## Judges: 60 seconds
 
