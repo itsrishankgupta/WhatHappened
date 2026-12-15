@@ -6,15 +6,13 @@ On 19 Oct 2026 a Solana wallet sent 1,902 USDC to `CT6H…Bosi`. 65 seconds late
 
 WhatHappened does two things about that. Before you pay, you paste the address and get a yes or a stop. After you pay, you get one plain message that says what happened.
 
-Live: LIVE_URL
-
 Video (1 min 48 s): https://youtu.be/f3ZFB0R1dZM
 
 ## Judges: 60 seconds
 
 No wallet needed for 1 to 4.
 
-1. Open the live page and tap **a fake one**. It says stop, shows the fake next to the real address, and who the wallet really paid.
+1. Open the page and tap **a fake one**. It says stop, shows the fake next to the real address, and who the wallet really paid.
 2. Tap **a real one**. It says yes, paid twice, last time 1,902 USDC on 19 Oct 2026.
 3. Tap the two addresses under "Which one is the scammer?".
 4. Open **After you pay**, paste any busy Solana address, tap **Message me here**. The next time that wallet moves, your browser tells you.
@@ -103,6 +101,8 @@ Open http://localhost:8787. Add your Coingecko and Helius keys to `.env` first f
 
 ## Built during Long Tail
 
-Started after 1 Dec 2026, for the CoinGecko and Superteam hackathon on Solana.
+Started on 13 Dec 2026, for the CoinGecko and Superteam hackathon on Solana.
 
-[Data by Coingecko API](https://www.coingecko.com/en/api/?utm_source=whathappened&utm_medium=referral)
+About the commit dates: I made this repo on 15 Dec and added the earlier work from my saved files, each commit with the time that part was really made. My first version of the page only explained transactions. I replaced it, so it isn't in here.
+
+[Powered by Coingecko API](https://www.coingecko.com/en/api/?utm_source=whathappened&utm_medium=referral)
