@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Paste a Solana transaction or wallet. See what happened, what it cost in rupees, and if you need to do anything.",
+  "description": "Check a Solana address before you pay it, and get a plain message when money moves.",
   "engines": {
     "node": ">=24"
   },
@@ -11,7 +11,9 @@
     "dev": "node --env-file-if-exists=.env server/dev.ts",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "samples": "node --env-file-if-exists=.env scripts/samples.ts"
+    "samples": "node --env-file-if-exists=.env scripts/samples.ts",
+    "keys": "node scripts/keys.ts",
+    "speed": "node --env-file-if-exists=.env scripts/speed.ts"
   },
   "dependencies": {
     "@solana/web3.js": "^1.99.0"

@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { extractFacts, b58decode, type RawTx } from '../server/facts.ts'
-import { describe, fmtInr, fmtNum, type Lookup } from '../server/describe.ts'
+import { describe, type Lookup } from '../server/describe.ts'
+import { money, num } from '../site/js/money.js'
 import { markLookalikes, whoseTx } from '../server/explain.ts'
 import { USDC, WSOL } from '../server/programs.ts'
 import { parse, b58 } from '../site/js/format.js'
@@ -17,6 +18,7 @@ const PRICES: Record<string, number> = { [WSOL]: 5000, [USDC]: 90, [JUP]: 18 }
 function look(opts: { symbols?: Record<string, string>; unlisted?: Record<string, string>; reclaim?: Record<string, number> } = {}): Lookup {
   const symbols: Record<string, string> = { [USDC]: 'USDC', [JUP]: 'JUP', ...opts.symbols }
   return {
+    cur: 'inr',
     info: (m) =>
       symbols[m]
         ? { mint: m, name: symbols[m], symbol: symbols[m], decimals: null, coinId: 'test-' + m.slice(0, 4), reserveUsd: 1e6, priceUsd: 1 }
@@ -105,13 +107,13 @@ test('a market maker that pays the fee and takes the whole amount is a swap, not
 })
 
 test('numbers read the indian way and never in 1e-9 style', () => {
-  assert.equal(fmtNum(127421), '1,27,421')
-  assert.equal(fmtNum(1e-9), '0.000000001')
-  assert.equal(fmtNum(0.0014894), '0.00149')
-  assert.equal(fmtInr(184720.4), '₹1,84,720')
-  assert.equal(fmtInr(3.6), '₹3.60')
-  assert.equal(fmtInr(0.004), 'less than ₹0.01')
-  assert.equal(fmtInr(null), 'no price')
+  assert.equal(num(127421, 'inr'), '1,27,421')
+  assert.equal(num(1e-9, 'inr'), '0.000000001')
+  assert.equal(num(0.0014894, 'inr'), '0.00149')
+  assert.equal(money(184720.4, 'inr'), '₹1,84,720')
+  assert.equal(money(3.6, 'inr'), '₹3.60')
+  assert.equal(money(0.004, 'inr'), 'less than ₹0.01')
+  assert.equal(money(null, 'inr'), 'no price')
 })
 
 test('paste box understands links, signatures and addresses', () => {

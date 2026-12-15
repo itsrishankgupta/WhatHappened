@@ -1,12 +1,17 @@
 // http layer. same code runs on a worker or behind server/dev.ts
 import { explainTx, explainWallet, NotFound } from './explain.ts'
-import { fmtInr, short } from './describe.ts'
+import { short } from './describe.ts'
+import { checkAddress } from './before.ts'
+import { accepts } from './accepts.ts'
+import { buildPayment, PayError, payStatus } from './pay.ts'
+import { b64u, okSub } from './push.ts'
+import { money, okCur } from '../site/js/money.js'
 import { buildRentBack } from './rent.ts'
 import { CgError } from './coingecko.ts'
 import { RpcError, type Env } from './rpc.ts'
-import { heliusHooks, onHelius, onTelegram, type WatchEnv } from './watch.ts'
+import { addWatch, dropWatch, heliusHooks, lastNote, onHelius, onTelegram, WatchError, type Hooks, type WatchEnv } from './watch.ts'
 
-type WorkerEnv = WatchEnv & { ASSETS?: { fetch: (r: Request) => Promise<Response> }; TELEGRAM_BOT_USERNAME?: string }
+type WorkerEnv = WatchEnv & { ASSETS?: { fetch: (r: Request) => Promise<Response> }; TELEGRAM_BOT_USERNAME?: string; HOOKS?: Hooks }
 type Ctx = { waitUntil(p: Promise<unknown>): void }
 
 const SIG = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/
@@ -23,11 +28,11 @@ const json = (body: unknown, status = 200, maxAge = 0) =>
 
 // the same transaction is often asked twice in a row (link preview, then the page)
 const recent = new Map<string, { until: number; value: Promise<Awaited<ReturnType<typeof explainTx>>> }>()
-function explainCached(env: Env, sig: string, as?: string) {
-  const key = `${sig}|${as ?? ''}`
+function explainCached(env: Env, sig: string, as: string | undefined, cur: string) {
+  const key = `${sig}|${as ?? ''}|${cur}`
   const hit = recent.get(key)
   if (hit && hit.until > Date.now()) return hit.value
-  const value = explainTx(env, sig, as)
+  const value = explainTx(env, sig, { as, cur })
   recent.set(key, { until: Date.now() + 120_000, value })
   value.catch(() => recent.delete(key))
   if (recent.size > 500) recent.delete(recent.keys().next().value!)
@@ -49,21 +54,21 @@ async function page(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
   const wallet = url.pathname.match(/^\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})\/?$/)
   if (tx) {
     const as = url.searchParams.get('as') ?? undefined
-    const r = await withTimeout(explainCached(env, tx[1], as && ADDR.test(as) ? as : undefined), 6000).catch(() => null)
+    const r = await withTimeout(explainCached(env, tx[1], as && ADDR.test(as) ? as : undefined, okCur(url.searchParams.get('cur'))), 6000).catch(() => null)
     if (r) {
       const s = r.story
       const m = s.money
       title = s.sentence
-      desc = [m ? `${m.label}: ${fmtInr(m.then)} then, ${fmtInr(m.now)} now.` : '', s.tagText].filter(Boolean).join(' ')
+      desc = [m ? `${m.label}: ${money(m.then, r.cur)} then, ${money(m.now, r.cur)} now.` : '', s.tagText].filter(Boolean).join(' ')
       image = `/img/og-${s.tag}.png`
     }
   } else if (wallet) {
     title = `What happened in wallet ${short(wallet[1])}`
-    desc = 'Every transaction in plain words, what it was worth in rupees then and now, and rent you can get back.'
+    desc = 'Every payment in plain words, and what it was worth then and now.'
   }
   if (title) {
     html = html
-      .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)} | WhatHappened</title>`)
+      .replace(/<title>[^<]*<\/title>/, `<title>${attr(title)} - WhatHappened</title>`)
       .replace(/(<meta property="og:title" content=")[^"]*/, `$1${attr(title)}`)
   }
   if (desc) {
@@ -77,22 +82,70 @@ async function page(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' } })
 }
 
+const hooksFor = (env: WorkerEnv) => env.HOOKS ?? heliusHooks(env)
+
+// what the page sends: payments to build, and browsers that want messages
+async function post(req: Request, url: URL, env: WorkerEnv): Promise<Response> {
+  const b = (await req.json().catch(() => null)) as any
+  if (!b) return json({ error: 'Bad request.' }, 400)
+  try {
+    if (url.pathname === '/api/pay') {
+      if (![b.from, b.to].every((a) => typeof a === 'string' && ADDR.test(a)) || !(b.mint === 'SOL' || ADDR.test(b.mint)) || typeof b.amount !== 'string') return json({ error: 'Something is missing from this payment.' }, 400)
+      if (b.from === b.to) return json({ error: "That's your own address." }, 400)
+      // checked again here, so a payment to a fake can't be built by skipping the page
+      const c = await checkAddress(env, b.to, b.from)
+      if (['fake', 'spammer', 'coin', 'tokenaccount', 'app'].includes(c.verdict)) return json({ error: "This address didn't pass the check, so no payment was made.", verdict: c.verdict }, 409)
+      return json(await buildPayment(env, b))
+    }
+    if (url.pathname === '/api/messages') {
+      if (!env.WATCH) return json({ error: 'Messages are not set up on this server.' }, 503)
+      if (!okSub(b.sub)) return json({ error: "This browser's notification details look wrong." }, 400)
+      const who = 'web:' + b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(b.sub.endpoint)))).slice(0, 32)
+      if (b.stop) {
+        await dropWatch(env, hooksFor(env), who)
+        return json({ on: false })
+      }
+      if (typeof b.wallet !== 'string' || !ADDR.test(b.wallet)) return json({ error: "That doesn't look like a Solana address." }, 400)
+      const cur = okCur(b.cur)
+      await addWatch(env, hooksFor(env), who, b.wallet, { cur, push: { endpoint: b.sub.endpoint, keys: { p256dh: b.sub.keys.p256dh, auth: b.sub.keys.auth } } })
+      return json({ on: true, last: await lastNote(env, b.wallet, cur).catch(() => null) })
+    }
+    return json({ error: 'not found' }, 404)
+  } catch (e) {
+    if (e instanceof PayError || e instanceof WatchError) return json({ error: e.message }, 400)
+    if (e instanceof RpcError) return json({ error: 'The Solana network did not answer. Try again in a moment.' }, 502)
+    console.error(e)
+    return json({ error: 'Something went wrong on our side.' }, 500)
+  }
+}
+
 async function api(url: URL, env: Env): Promise<Response> {
   const [, , kind, id, extra] = url.pathname.split('/')
+  const cur = okCur(url.searchParams.get('cur'))
   try {
+    if (kind === 'check' && id && ADDR.test(id)) {
+      const wallet = url.searchParams.get('wallet') || undefined
+      if (wallet && !ADDR.test(wallet)) return json({ error: 'Your wallet address looks wrong.' }, 400)
+      return json(await checkAddress(env, id, wallet))
+    }
+    if (kind === 'accepts' && id && (id === 'SOL' || ADDR.test(id))) {
+      const symbol = (url.searchParams.get('symbol') ?? '').replace(/[^A-Za-z0-9$]/g, '').slice(0, 12)
+      return json({ exchanges: await accepts(id, symbol) }, 200, 600)
+    }
+    if (kind === 'status' && id && SIG.test(id)) return json(await payStatus(env, id))
     if (kind === 'tx' && id && SIG.test(id)) {
       const as = url.searchParams.get('as') ?? undefined
       if (as && !ADDR.test(as)) return json({ error: 'That wallet address looks wrong.' }, 400)
-      return json(await explainCached(env, id, as), 200, 120)
+      return json(await explainCached(env, id, as, cur), 200, 120)
     }
     if (kind === 'wallet' && id && ADDR.test(id)) {
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 25) || 25, 5), 50)
       const before = url.searchParams.get('before') ?? undefined
       if (before && !SIG.test(before)) return json({ error: 'Bad page marker.' }, 400)
-      return json(await explainWallet(env, id, limit, before), 200, 60)
+      return json(await explainWallet(env, id, { limit, before, cur }), 200, 60)
     }
     if (kind === 'rent' && id && ADDR.test(id) && !extra) {
-      return json(await buildRentBack(env, id))
+      return json(await buildRentBack(env, id, cur))
     }
     if (kind === 'health') return json({ ok: true, rpc: env.HELIUS_RPC_URL ? 'helius' : 'public', coingecko: !!env.COINGECKO_API_KEY })
     return json({ error: "That doesn't look like a Solana transaction or wallet address." }, 400)
@@ -118,21 +171,22 @@ export default {
     if (req.method === 'POST' && url.pathname === '/tg') {
       if (!env.TELEGRAM_SECRET || req.headers.get('x-telegram-bot-api-secret-token') !== env.TELEGRAM_SECRET) return new Response('no', { status: 401 })
       const update = await req.json().catch(() => null)
-      return later(ctx, onTelegram(env, update, heliusHooks(env)))
+      return later(ctx, onTelegram(env, hooksFor(env), update))
     }
     if (req.method === 'POST' && url.pathname === '/hook') {
       if (!env.HELIUS_HOOK_SECRET || req.headers.get('authorization') !== env.HELIUS_HOOK_SECRET) return new Response('no', { status: 401 })
       const body = await req.json().catch(() => null)
-      return later(ctx, onHelius(env, body))
+      return later(ctx, onHelius(env, hooksFor(env), body))
     }
-    if (url.pathname === '/api/config') return json({ bot: env.TELEGRAM_BOT_USERNAME ?? null }, 200, 300)
+    if (url.pathname === '/api/config') return json({ bot: env.TELEGRAM_BOT_USERNAME ?? null, push: env.WATCH && env.VAPID_PRIVATE_KEY ? env.VAPID_PUBLIC_KEY : null }, 200, 300)
     if (url.pathname.startsWith('/api/')) {
+      if (req.method === 'POST') return post(req, url, env)
       if (req.method !== 'GET') return json({ error: 'GET only' }, 405)
       return api(url, env)
     }
     if (env.ASSETS) {
       // the page itself handles /tx/... and /wallet/..., the server only fills in the preview
-      if (url.pathname === '/' || url.pathname === '/index.html' || /^\/(tx|wallet)\//.test(url.pathname)) return page(req, url, env)
+      if (url.pathname === '/' || url.pathname === '/index.html' || /^\/(tx|wallet)\//.test(url.pathname) || url.pathname === '/after') return page(req, url, env)
       return env.ASSETS.fetch(req)
     }
     return new Response('not found', { status: 404 })
